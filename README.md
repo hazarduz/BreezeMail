@@ -14,10 +14,9 @@ A self-hosted inbox sorter for games press. Run it in Docker on a PC, NAS or Ras
 
 ### Make the image pullable
 
-The repository is private, so its image on GitHub's registry is private too. Pick one:
+The image on GitHub's registry has its own visibility, separate from the repository's. It must be public for Portainer and "Update Now" to pull it without logging in. Go to [the package settings](https://github.com/users/hazarduz/packages/container/breezemail/settings) → **Danger Zone** → **Change visibility** → **Public**. The image contains only BreezeMail's code; your accounts, keys and passwords live in your own data volume.
 
-- **Easiest:** make the package public. On GitHub, go to your profile → **Packages** → **breezemail** → **Package settings** → **Change visibility** → Public. The image contains only BreezeMail's code; your accounts, keys and passwords live in your own data volume.
-- **Keep it private:** create a [token](https://github.com/settings/tokens) with `read:packages`. Add ghcr.io as a registry in Portainer (**Registries → Add registry → Custom**, URL `ghcr.io`, your GitHub username and the token), or run `docker login ghcr.io` on the host. Also set `GHCR_USERNAME` and `GHCR_TOKEN` (below) so "Update Now" can pull new versions.
+- **If you keep it private instead:** create a [token](https://github.com/settings/tokens) with `read:packages`. Add ghcr.io as a registry in Portainer (**Registries → Add registry → Custom**, URL `ghcr.io`, your GitHub username and the token), or run `docker login ghcr.io` on the host. Also set `GHCR_USERNAME` and `GHCR_TOKEN` (below) so "Update Now" can pull new versions.
 
 ### Portainer
 
@@ -44,7 +43,7 @@ Your data (database, encrypted secrets, downloads) lives in the Docker volume `b
    - Yahoo, iCloud, Zoho and Fastmail work the same way.
    - Outlook.com/Hotmail may refuse password IMAP logins on some accounts (Microsoft is moving to OAuth-only). If you get a login error there, forward that mail to another inbox, or use a custom domain hosted elsewhere.
 2. **Settings → AI writing.** Paste an Anthropic API key from <https://console.anthropic.com>, then press **Fetch my posts**. BreezeMail reads your recent Controller Nerds posts so it can copy your voice. You can add your own style notes too.
-3. **Settings → Updates.** Because the repo is private, add a GitHub token with read access to it (a fine-grained token with *Contents: read-only* on hazarduz/BreezeMail). Without it the update check can't see Releases.
+3. **Settings → Updates.** Nothing to do: the repository is public, so update checks need no token. (If you ever make it private again, add a GitHub token with *Contents: read-only* access to it here.)
 
 ### Install as an app
 
