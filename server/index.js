@@ -11,6 +11,7 @@ import { PRESETS, presetFor, discover, testConnection } from './mail.js';
 import { IMAGE_EXT, sanitizeName } from './links.js';
 import { checkForUpdate, applyUpdate } from './updater.js';
 import * as core from './core.js';
+import { listModels } from './gemini.js';
 
 const app = express();
 if (config.trustProxy) app.set('trust proxy', true);
@@ -71,7 +72,7 @@ const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => re
 // ---------- state ----------
 function publicSettings() {
   const s = getSettings();
-  return { ...s, hasAnthropicKey: !!core.getSecret('anthropic'), hasGithubToken: !!core.getSecret('github'), updateMode: config.updateMode };
+  return { ...s, hasAnthropicKey: !!core.getSecret('anthropic'), hasGeminiKey: !!core.getSecret('gemini'), hasGithubToken: !!core.getSecret('github'), updateMode: config.updateMode };
 }
 app.get('/api/state', (req, res) => {
   res.json({
@@ -187,13 +188,13 @@ app.delete('/api/articles/:id', (req, res) => {
 app.post('/api/articles/:id/regenerate', wrap(async (req, res) => {
   const a = core.getArticle(req.params.id);
   if (!a) throw new Error('Not found');
-  if (!core.getSecret('anthropic')) throw new Error('Add your Anthropic API key in Settings → AI writer first.');
+  core.requireWriter();
   res.json({ id: core.startArticle(a.mail_key) });
 }));
 
 // ---------- settings ----------
 const EDITABLE = ['themeMode', 'daysToScan', 'unreadOnly', 'maxPerAccount', 'scanIntervalMinutes', 'authorName', 'siteName',
-  'styleFeedUrl', 'styleNotes', 'updateRepo', 'autoCheckUpdates', 'autoZipToDevice', 'styleSamples'];
+  'styleFeedUrl', 'styleNotes', 'updateRepo', 'autoCheckUpdates', 'autoZipToDevice', 'styleSamples', 'aiProvider', 'geminiModel'];
 app.put('/api/settings', (req, res) => {
   const patch = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => EDITABLE.includes(k)));
   saveSettings(patch);
@@ -201,12 +202,14 @@ app.put('/api/settings', (req, res) => {
   core.bus.emit('event', { type: 'changed', what: 'settings' });
   res.json(publicSettings());
 });
-app.put('/api/secrets', (req, res) => {
+app.put('/api/secrets', wrap(async (req, res) => {
   const b = req.body || {};
+  if (b.geminiKey) await listModels(String(b.geminiKey).trim()); // reject a bad key before saving it
   if ('anthropicKey' in b) core.setSecret('anthropic', String(b.anthropicKey || '').trim());
   if ('githubToken' in b) core.setSecret('github', String(b.githubToken || '').trim());
+  if ('geminiKey' in b) core.setSecret('gemini', String(b.geminiKey || '').trim());
   res.json(publicSettings());
-});
+}));
 app.post('/api/password', (req, res) => {
   const { current, next } = req.body || {};
   if (!verifyPassword(String(current || ''), getSetting('auth'))) return res.status(401).json({ error: 'Current password is wrong.' });
@@ -215,6 +218,11 @@ app.post('/api/password', (req, res) => {
   db.prepare('DELETE FROM sessions WHERE token != ?').run(req.cookies.bm_session);
   res.json({ ok: true });
 });
+app.get('/api/ai/gemini-models', wrap(async (req, res) => {
+  const key = core.getSecret('gemini');
+  if (!key) return res.json({ models: [] });
+  res.json({ models: await listModels(key) });
+}));
 app.post('/api/style/fetch', wrap(async (req, res) => res.json({ count: await core.refreshStyleSamples() })));
 
 // ---------- updates ----------

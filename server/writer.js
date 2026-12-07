@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { resolveModel, streamGemini } from './gemini.js';
 
 export const MODEL = 'claude-opus-5-5';
 
@@ -44,13 +45,34 @@ export function splitTitle(md) {
   return { title: '', body: md.trim() };
 }
 
-/**
- * Streams a draft article for `mail`. Calls onText(fullTextSoFar) as text arrives.
- * Uses the official Anthropic SDK with server-side refusal fallbacks enabled.
- */
-export async function writeArticle({ apiKey, settings, mail, onText }) {
-  const client = new Anthropic({ apiKey });
+export function userPrompt(mail) {
   const email = (mail.bodyText || '').slice(0, 40000);
+  return `${ANGLES[mail.category] || ANGLES.other}\n\n<email>\nFrom: ${mail.fromName} <${mail.fromEmail}>\nSubject: ${mail.subject}\nDate: ${mail.date}\n\n${email}\n</email>\n\nWrite the post now. Output only the Markdown post.`;
+}
+
+/** The provider the writer will use, and whether its key is set. */
+export function aiProvider(settings, getSecret) {
+  const provider = settings.aiProvider === 'anthropic' ? 'anthropic' : 'gemini';
+  const key = getSecret(provider);
+  const label = provider === 'anthropic' ? 'Anthropic (Claude)' : 'Google Gemini';
+  return { provider, key, missing: key ? '' : `Add your ${label} API key in Settings → AI writer first.` };
+}
+
+/**
+ * Streams a draft article for `mail` with the chosen provider. Calls
+ * onText(fullTextSoFar) as text arrives and returns the full Markdown.
+ */
+export async function writeArticle({ provider, apiKey, settings, mail, onText }) {
+  if (provider === 'gemini') {
+    const model = await resolveModel(apiKey, settings.geminiModel);
+    return streamGemini({ key: apiKey, model, system: systemPrompt(settings), user: userPrompt(mail), onText });
+  }
+  return writeWithClaude({ apiKey, settings, mail, onText });
+}
+
+/** Claude, via the official Anthropic SDK with server-side refusal fallbacks enabled. */
+async function writeWithClaude({ apiKey, settings, mail, onText }) {
+  const client = new Anthropic({ apiKey });
   let text = '';
   try {
     const stream = client.beta.messages.stream({
@@ -61,10 +83,7 @@ export async function writeArticle({ apiKey, settings, mail, onText }) {
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
       system: [{ type: 'text', text: systemPrompt(settings), cache_control: { type: 'ephemeral' } }],
-      messages: [{
-        role: 'user',
-        content: `${ANGLES[mail.category] || ANGLES.other}\n\n<email>\nFrom: ${mail.fromName} <${mail.fromEmail}>\nSubject: ${mail.subject}\nDate: ${mail.date}\n\n${email}\n</email>\n\nWrite the post now. Output only the Markdown post.`,
-      }],
+      messages: [{ role: 'user', content: userPrompt(mail) }],
     });
     for await (const event of stream) {
       if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {

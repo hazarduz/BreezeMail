@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.2.0] - 2026-12-07
+
+- Free AI writing with Google Gemini: add a free key from Google AI Studio in Settings → AI writer. BreezeMail picks Google's newest free model automatically, or you can choose one.
+- Claude is still available as a paid option, and you can switch between them at any time.
+- Clearer messages when an AI key is wrong or the free daily limit runs out.
+
 ## [0.1.1] - 2026-12-07
 
 - Deploys as a Portainer stack (or plain docker compose) with no environment variables: BreezeMail and its updater now agree their secret token automatically.

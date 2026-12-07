@@ -4,7 +4,7 @@ import { db, getSettings, getSetting, setSetting, rowToMail } from './db.js';
 import { decrypt, encrypt } from './crypto.js';
 import { scanAccount, fetchFull, markRead, buildMail } from './mail.js';
 import { downloadAssets } from './downloader.js';
-import { writeArticle, splitTitle } from './writer.js';
+import { writeArticle, splitTitle, aiProvider } from './writer.js';
 import { fetchStyleSamples } from './style.js';
 
 /** Live events for connected browsers (SSE). */
@@ -116,6 +116,7 @@ export async function scanAll() {
 }
 
 export function friendly(e) {
+  if (e?.userFacing) return e.message;
   const s = String(e?.responseText || e?.message || e);
   if (e?.authenticationFailed || /AUTHENTICATIONFAILED|invalid credentials|LOGIN failed|Authentication failed/i.test(s)) {
     return 'Login failed. Check the password (most providers need an app password).';
@@ -156,9 +157,15 @@ export async function markInterested(key) {
   }
 }
 
-/** "Pick up": mark read, grab assets, and have Claude write a draft post. */
+export function requireWriter() {
+  const ai = aiProvider(getSettings(), getSecret);
+  if (ai.missing) throw new Error(ai.missing);
+  return ai;
+}
+
+/** "Pick up": mark read, grab assets, and have the AI write a draft post. */
 export async function pickUp(key) {
-  if (!getSecret('anthropic')) throw new Error('Add your Anthropic API key in Settings → AI writer first.');
+  requireWriter();
   let mail = getMail(key);
   if (!mail) throw new Error('Email not found.');
   if (!mail.downloadFolder) mail = await markInterested(key);
@@ -201,8 +208,10 @@ export function startArticle(mailKey) {
     }
     let last = 0;
     try {
+      const ai = requireWriter();
       const text = await writeArticle({
-        apiKey: getSecret('anthropic'),
+        provider: ai.provider,
+        apiKey: ai.key,
         settings,
         mail,
         onText: (t) => {

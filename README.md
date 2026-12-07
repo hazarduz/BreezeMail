@@ -5,7 +5,7 @@ A self-hosted inbox sorter for games press. Run it in Docker on a PC, NAS or Ras
 - **Multiple accounts.** Add as many IMAP inboxes as you like (Gmail, Outlook, Yahoo, iCloud, Zoho, Fastmail and GMX presets, with auto-detect for other domains).
 - **Sorting.** Mail is grouped by sender and topic: review code or key, game demo or playtest, press release or news, event or interview invite, coverage request, newsletter, and sale or promo. You can change a category by hand.
 - **I'm interested.** Marks the email as read and downloads its attachments, press kits (Dropbox, Google Drive, OneDrive and press kit pages) and images to the server. It can also hand you everything as a one-click zip.
-- **Pick up & write.** Marks the email as read, then Claude drafts a post in your voice, learned from your own posts on Controller Nerds. You can edit it, copy it as Markdown or plain text, or regenerate it.
+- **Pick up & write.** Marks the email as read, then AI drafts a post in your voice (free with Google Gemini, or Claude if you have an Anthropic API key), learned from your own posts on Controller Nerds. You can edit it, copy it as Markdown or plain text, or regenerate it.
 - **Read-only.** The only change BreezeMail ever makes to your real mailbox is setting the "read" flag on an email you chose. It never deletes, moves, replies or sends. Scanning uses peek fetches, so just looking doesn't mark anything read.
 - **Themes.** Light and dark modes, or follow the system setting.
 - **Updates.** On launch BreezeMail checks GitHub Releases. If there's a newer version it shows the patch notes for every release since yours, with **Update Now** and **Update Later** buttons.
@@ -42,7 +42,11 @@ Your data (database, encrypted secrets, downloads) lives in the Docker volume `b
    - Gmail: turn on 2-Step Verification, then create one at <https://myaccount.google.com/apppasswords>.
    - Yahoo, iCloud, Zoho and Fastmail work the same way.
    - Outlook.com/Hotmail may refuse password IMAP logins on some accounts (Microsoft is moving to OAuth-only). If you get a login error there, forward that mail to another inbox, or use a custom domain hosted elsewhere.
-2. **Settings → AI writing.** Paste an Anthropic API key from <https://console.anthropic.com>, then press **Fetch my posts**. BreezeMail reads your recent Controller Nerds posts so it can copy your voice. You can add your own style notes too.
+2. **Settings → AI writer.** Choose who writes your drafts:
+   - **Google Gemini (free):** create a key at <https://aistudio.google.com/apikey> (no card needed) and paste it in. BreezeMail picks Google's newest free Flash model automatically, or you can choose one. The free tier has daily limits that reset at midnight Pacific time, and Google may use free-tier requests to improve its products, so bear that in mind with embargoed news.
+   - **Claude (paid):** paste an Anthropic API key from <https://console.anthropic.com>. This is billed per use and is separate from a Claude.ai subscription.
+
+   Then press **Fetch my posts**. BreezeMail reads your recent Controller Nerds posts so the AI can copy your voice. You can add your own style notes too.
 3. **Settings → Updates.** Nothing to do: the repository is public, so update checks need no token. (If you ever make it private again, add a GitHub token with *Contents: read-only* access to it here.)
 
 ### Install as an app

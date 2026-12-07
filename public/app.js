@@ -389,7 +389,7 @@ function articlesPage() {
   const list = S.articles;
   return `<div class="page" data-scroll="articles"><div class="page-inner">
     <div class="page-title">Articles</div>
-    ${!list.length ? emptyState('spark', 'No articles yet', 'Open an email and tap "Pick up & write". BreezeMail marks it read and Claude drafts a post in your voice.')
+    ${!list.length ? emptyState('spark', 'No articles yet', 'Open an email and tap "Pick up & write". BreezeMail marks it read and the AI drafts a post in your voice.')
       : `<div class="stack">${list.map((a) => {
         const live = S.live[a.id];
         const preview = a.state === 'failed' ? a.error : markdownToPlain(live?.body || a.body).replace(/\s+/g, ' ');
@@ -500,8 +500,14 @@ function settingsPage() {
     </div>
 
     <div class="card pad stack"><div class="section-title" style="margin:0">${icon('spark')}AI writer</div>
-      <p class="muted small" style="margin:0">When you pick up an email, Claude drafts a post in your voice. Add an Anthropic API key from console.anthropic.com. It's stored encrypted on your server.</p>
-      <form class="row" data-form="secret" data-secret="anthropicKey"><input class="input grow" type="password" name="value" autocomplete="off" placeholder="${s.hasAnthropicKey ? 'API key saved. Enter a new one to replace it' : 'Anthropic API key (sk-ant-…)'}"><button class="btn btn-tonal">Save</button></form>
+      <p class="muted small" style="margin:0">When you pick up an email, the AI drafts a post in your voice. Keys are stored encrypted on your server.</p>
+      <div class="segmented">${[['gemini', 'Google Gemini (free)'], ['anthropic', 'Claude (paid)']].map(([v, l]) => `<button class="${s.aiProvider === v ? 'active' : ''}" data-ai-provider="${v}">${l}</button>`).join('')}</div>
+      ${s.aiProvider === 'anthropic' ? `
+      <p class="muted small" style="margin:0">Uses Anthropic's API, which is billed per use and separate from a Claude.ai subscription. Get a key at <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a>.</p>
+      <form class="row" data-form="secret" data-secret="anthropicKey"><input class="input grow" type="password" name="value" autocomplete="off" placeholder="${s.hasAnthropicKey ? 'API key saved. Enter a new one to replace it' : 'Anthropic API key (sk-ant-…)'}"><button class="btn btn-tonal">Save</button></form>` : `
+      <p class="muted small" style="margin:0">Free within Google's daily limits, no card needed. Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. On the free tier Google may use what you send to improve its products, so think twice before picking up embargoed news.</p>
+      <form class="row" data-form="secret" data-secret="geminiKey"><input class="input grow" type="password" name="value" autocomplete="off" placeholder="${s.hasGeminiKey ? 'API key saved. Enter a new one to replace it' : 'Gemini API key (AIza…)'}"><button class="btn btn-tonal">Save</button></form>
+      ${s.hasGeminiKey ? geminiModelPicker(s) : ''}`}
       <div class="row wrap"><label class="field grow">Your name<input class="input" value="${esc(s.authorName)}" data-setting="authorName"></label>
         <label class="field grow">Site<input class="input" value="${esc(s.siteName)}" data-setting="siteName"></label></div>
       <label class="field">Your site feed (to learn your writing style)<input class="input" value="${esc(s.styleFeedUrl)}" data-setting="styleFeedUrl"></label>
@@ -526,6 +532,22 @@ function settingsPage() {
       <div><button class="btn btn-ghost" data-action="logout">${icon('logout', 18)} Log out</button></div>
     </div>
   </div></div>`;
+}
+
+function geminiModelPicker(s) {
+  if (!S.geminiModels) {
+    S.geminiModels = 'loading';
+    api('/api/ai/gemini-models')
+      .then((r) => { S.geminiModels = r.models; })
+      .catch((e) => { S.geminiModels = []; toast(e.message, true); })
+      .finally(() => { if (route().name === 'settings') safeRender(); });
+  }
+  const models = Array.isArray(S.geminiModels) ? S.geminiModels : [];
+  const auto = models[0] ? `Automatic (currently ${esc(models[0].name)})` : 'Automatic (recommended)';
+  return `<label class="field">Model<select class="input" data-setting="geminiModel"><option value="">${auto}</option>
+    ${models.map((m) => `<option value="${esc(m.id)}" ${m.id === s.geminiModel ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
+    ${s.geminiModel && !models.some((m) => m.id === s.geminiModel) ? `<option value="${esc(s.geminiModel)}" selected>${esc(s.geminiModel)}</option>` : ''}</select></label>
+    <p class="muted small" style="margin:-6px 0 0">Automatic picks Google's newest free Flash model. Pro models may need billing.</p>`;
 }
 
 // ---------------------------------------------------------------- modals
@@ -590,7 +612,7 @@ function triggerDownload(url) {
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-go],[data-open],[data-view],[data-cat],[data-action],[data-theme-mode],[data-backdrop]');
+  const t = e.target.closest('[data-go],[data-open],[data-view],[data-cat],[data-action],[data-theme-mode],[data-ai-provider],[data-backdrop]');
   if (!t) return;
   if (t.matches('[data-backdrop]') && e.target !== t) return;
   if (t.dataset.backdrop !== undefined) { closeModal(); return; }
@@ -604,6 +626,7 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.view) { S.ui.view = t.dataset.view; S.ui.category = null; render(); return; }
   if (t.dataset.cat !== undefined) { S.ui.category = t.dataset.cat || null; render(); return; }
   if (t.dataset.themeMode) { applyTheme(t.dataset.themeMode); await saveSetting({ themeMode: t.dataset.themeMode }); render(); return; }
+  if (t.dataset.aiProvider) { await saveSetting({ aiProvider: t.dataset.aiProvider }); render(); return; }
 
   const { key, id } = t.dataset;
   switch (t.dataset.action) {
@@ -628,7 +651,7 @@ document.addEventListener('click', async (e) => {
       toast('Picking up: marking as read and grabbing assets…');
       try {
         const r = await api(`/api/mails/${enc(key)}/pickup`, { method: 'POST' });
-        toast('Claude is writing your draft.');
+        toast(`${S.state.settings.aiProvider === 'anthropic' ? 'Claude' : 'Gemini'} is writing your draft.`);
         go(`#/article/${enc(r.articleId)}`);
       } catch (err) { toast(err.message, true); }
       break;
@@ -750,7 +773,9 @@ document.addEventListener('submit', async (e) => {
         break;
       }
       case 'secret':
-        S.state.settings = await api('/api/secrets', { method: 'PUT', body: { [f.dataset.secret]: data.value } });
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>'; }
+        S.state.settings = await api('/api/secrets', { method: 'PUT', body: { [f.dataset.secret]: data.value } }).finally(() => { if (btn) { btn.disabled = false; btn.textContent = 'Save'; } });
+        if (f.dataset.secret === 'geminiKey') S.geminiModels = null;
         toast('Saved.');
         render();
         break;

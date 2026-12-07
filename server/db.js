@@ -52,6 +52,8 @@ export const DEFAULT_SETTINGS = {
   styleFeedUrl: 'https://www.controllernerds.co.uk/feed/',
   styleNotes: '',
   styleSamples: [],
+  aiProvider: 'gemini', // 'gemini' (free tier) or 'anthropic'
+  geminiModel: '', // '' = pick the best available automatically
   updateRepo: config.defaultRepo,
   autoCheckUpdates: true,
   autoZipToDevice: true,
