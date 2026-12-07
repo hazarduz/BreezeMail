@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { config } from './config.js';
+import { updaterToken } from './shared-token.js';
 
 const run = promisify(execFile);
 
@@ -42,7 +43,7 @@ export async function applyUpdate(targetVersion) {
   if (config.updateMode === 'docker') {
     const res = await fetch(`${config.updaterUrl}/update`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${config.updaterToken}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${updaterToken(config.dataDir)}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ version: targetVersion }),
       signal: AbortSignal.timeout(30000),
     });

@@ -16,7 +16,6 @@ export const config = {
   // Updates: "docker" (talks to the breezemail-updater sidecar), "git" (git pull + restart), or "none".
   updateMode: process.env.UPDATE_MODE || 'none',
   updaterUrl: process.env.UPDATER_URL || 'http://updater:9090',
-  updaterToken: process.env.UPDATER_TOKEN || '',
   defaultRepo: process.env.UPDATE_REPO || 'hazarduz/BreezeMail',
   initialPassword: process.env.BREEZEMAIL_PASSWORD || '',
   secretKey: process.env.BREEZEMAIL_SECRET || '',

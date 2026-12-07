@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.1.1] - 2026-12-07
+
+- Deploys as a Portainer stack (or plain docker compose) with no environment variables: BreezeMail and its updater now agree their secret token automatically.
+- Data now lives in a named Docker volume (breezemail-data), which works the same in Portainer and on the command line.
+- The updater container no longer shows as unhealthy.
+
 ## [0.1.0] - 2026-12-07
 
 - First release of BreezeMail as a self-hosted web app (Docker), usable from any browser on Windows, Android or anything else, and installable as an app.

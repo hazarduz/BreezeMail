@@ -1,11 +1,12 @@
 // BreezeMail update agent: a tiny sidecar that recreates the BreezeMail container
 // on a newer image when you press "Update Now". It needs /var/run/docker.sock and
-// only accepts requests carrying UPDATER_TOKEN. It never touches other containers.
+// only accepts requests carrying the shared updater token. It never touches other containers.
 import http from 'node:http';
 import crypto from 'node:crypto';
+import { updaterToken } from './shared-token.js';
 
 const SOCKET = process.env.DOCKER_SOCKET || '/var/run/docker.sock';
-const TOKEN = process.env.UPDATER_TOKEN || '';
+let TOKEN = '';
 const TARGET = process.env.TARGET_CONTAINER || 'breezemail';
 const PORT = Number(process.env.UPDATER_PORT || 9090);
 const REG_USER = process.env.REGISTRY_USERNAME || '';
@@ -118,8 +119,10 @@ function authorized(req) {
 }
 
 if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
-  if (TOKEN.length < 16) {
-    console.error('[updater] UPDATER_TOKEN must be set (16+ characters). Refusing to start.');
+  try {
+    TOKEN = updaterToken();
+  } catch (err) {
+    console.error(`[updater] Can't read or create the shared token (is the data volume mounted at /data?): ${err.message}`);
     process.exit(1);
   }
   http

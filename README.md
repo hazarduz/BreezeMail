@@ -10,25 +10,32 @@ A self-hosted inbox sorter for games press. Run it in Docker on a PC, NAS or Ras
 - **Themes.** Light and dark modes, or follow the system setting.
 - **Updates.** On launch BreezeMail checks GitHub Releases. If there's a newer version it shows the patch notes for every release since yours, with **Update Now** and **Update Later** buttons.
 
-## Install (Docker Compose)
+## Install
 
-1. Create a folder on the machine that will host BreezeMail and put `docker-compose.yml` and `.env.example` in it. Both are in this repo and attached to every Release.
-2. Copy `.env.example` to `.env` and set `UPDATER_TOKEN` to a random string:
-   ```bash
-   openssl rand -hex 32
-   ```
-3. The repository is private, so its image on GHCR is private too. Either make the package public (GitHub → your profile → Packages → breezemail → Package settings → Change visibility), or log the host in once with a [personal access token](https://github.com/settings/tokens) that has `read:packages`:
-   ```bash
-   echo YOUR_TOKEN | docker login ghcr.io -u hazarduz --password-stdin
-   ```
-   Also put the same username and token in `.env` as `GHCR_USERNAME` / `GHCR_TOKEN`, so the updater can pull new versions.
-4. Start it:
-   ```bash
-   docker compose up -d
-   ```
-5. Open `http://<host>:8080` and choose a password. That's the first-run screen.
+### Make the image pullable
 
-Your data (database, encrypted secrets, downloads) lives in `./data`.
+The repository is private, so its image on GitHub's registry is private too. Pick one:
+
+- **Easiest:** make the package public. On GitHub, go to your profile → **Packages** → **breezemail** → **Package settings** → **Change visibility** → Public. The image contains only BreezeMail's code; your accounts, keys and passwords live in your own data volume.
+- **Keep it private:** create a [token](https://github.com/settings/tokens) with `read:packages`. Add ghcr.io as a registry in Portainer (**Registries → Add registry → Custom**, URL `ghcr.io`, your GitHub username and the token), or run `docker login ghcr.io` on the host. Also set `GHCR_USERNAME` and `GHCR_TOKEN` (below) so "Update Now" can pull new versions.
+
+### Portainer
+
+**Stacks → Add stack → Web editor**, paste [`docker-compose.yml`](docker-compose.yml) and press **Deploy the stack**. No environment variables are required. If the image is private, add `GHCR_USERNAME` and `GHCR_TOKEN` under **Environment variables**. You can also set `TZ` there.
+
+### Docker Compose (command line)
+
+Put `docker-compose.yml` in a folder (optionally with a `.env` copied from `.env.example`), then:
+
+```bash
+docker compose up -d
+```
+
+### Then
+
+Open `http://<host>:8080` and choose a password. That's the first-run screen.
+
+Your data (database, encrypted secrets, downloads) lives in the Docker volume `breezemail-data`. To get at downloaded press kits from the host instead, change `breezemail-data:/data` to a folder path such as `/srv/breezemail:/data` in **both** services.
 
 ## First steps in the app
 
@@ -56,7 +63,7 @@ Browsers only allow installing from HTTPS or localhost. To use BreezeMail away f
 | `git` | For running from a git checkout with `npm start` under a process manager (systemd, pm2). BreezeMail checks out the new tag, runs `npm ci` and exits so the manager restarts it. |
 | `none` | Shows the notes and tells you to update manually (`docker compose pull && docker compose up -d`). |
 
-The sidecar needs the Docker socket. It only accepts requests carrying `UPDATER_TOKEN` and only ever touches the container named `breezemail`.
+The sidecar needs the Docker socket. It only ever touches the container named `breezemail`, and it only accepts requests carrying a secret token. That token is generated automatically in the shared data volume; set `UPDATER_TOKEN` on both services only if you'd rather choose it yourself.
 
 ## Running without Docker
 
