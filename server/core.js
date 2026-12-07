@@ -1,0 +1,242 @@
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { db, getSettings, getSetting, setSetting, rowToMail } from './db.js';
+import { decrypt, encrypt } from './crypto.js';
+import { scanAccount, fetchFull, markRead, buildMail } from './mail.js';
+import { downloadAssets } from './downloader.js';
+import { writeArticle, splitTitle } from './writer.js';
+import { fetchStyleSamples } from './style.js';
+
+/** Live events for connected browsers (SSE). */
+export const bus = new EventEmitter();
+bus.setMaxListeners(100);
+const changed = (what) => bus.emit('event', { type: 'changed', what });
+
+export const status = { scanning: false, scanStatus: null, errors: [], lastScan: null, busy: {} };
+function setBusy(key, what) {
+  if (what) status.busy[key] = what;
+  else delete status.busy[key];
+  changed('status');
+}
+
+// ---------- secrets ----------
+export const getSecret = (name) => decrypt(getSetting(`secret:${name}`));
+export const setSecret = (name, value) => setSetting(`secret:${name}`, value ? encrypt(value) : null);
+
+// ---------- accounts ----------
+export const listAccounts = () => db.prepare('SELECT * FROM accounts ORDER BY created_at').all();
+export const getAccount = (id) => db.prepare('SELECT * FROM accounts WHERE id = ?').get(id);
+export const publicAccount = (a) => ({
+  id: a.id, email: a.email, displayName: a.display_name, imapHost: a.imap_host, imapPort: a.imap_port,
+  secure: !!a.secure, username: a.username, mailbox: a.mailbox, hasPassword: !!a.password_enc,
+});
+function passwordOf(a) {
+  const pw = decrypt(a.password_enc);
+  if (!pw) throw new Error(`No password saved for ${a.email}. Edit the account to add one.`);
+  return pw;
+}
+
+export function saveAccount(input, password) {
+  const id = input.id || randomUUID();
+  const existing = getAccount(id);
+  const pwEnc = password ? encrypt(password) : existing?.password_enc ?? null;
+  db.prepare(`INSERT INTO accounts(id, email, display_name, imap_host, imap_port, secure, username, mailbox, password_enc)
+    VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email, display_name=excluded.display_name,
+    imap_host=excluded.imap_host, imap_port=excluded.imap_port, secure=excluded.secure, username=excluded.username,
+    mailbox=excluded.mailbox, password_enc=excluded.password_enc`).run(
+    id, input.email, input.displayName || '', input.imapHost, Number(input.imapPort) || 993, input.secure ? 1 : 0,
+    input.username || input.email, input.mailbox || 'INBOX', pwEnc,
+  );
+  changed('accounts');
+  return getAccount(id);
+}
+export function deleteAccount(id) {
+  db.prepare('DELETE FROM accounts WHERE id = ?').run(id);
+  changed('accounts');
+}
+export function accountRowFor(input, password) {
+  return { id: input.id || 'test', email: input.email, imap_host: input.imapHost, imap_port: Number(input.imapPort) || 993,
+    secure: input.secure ? 1 : 0, username: input.username || input.email, mailbox: input.mailbox || 'INBOX', password };
+}
+
+// ---------- mails ----------
+export function listMails() {
+  return db.prepare(`SELECT key, account_id, uid, uid_validity, from_name, from_email, subject, date, preview, category, confidence,
+    manual_category, seen_on_server, status, attachment_names, press_kit_links, download_folder, downloaded_files, manual_links, partial
+    FROM mails ORDER BY date DESC LIMIT 5000`).all().map((r) => rowToMail(r, { withBody: false }));
+}
+export const getMail = (key) => rowToMail(db.prepare('SELECT * FROM mails WHERE key = ?').get(key));
+
+function updateMail(key, fields) {
+  const cols = Object.keys(fields);
+  if (!cols.length) return;
+  db.prepare(`UPDATE mails SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE key = ?`).run(...cols.map((c) => fields[c]), key);
+  changed('mails');
+}
+export const setCategory = (key, category) => updateMail(key, { category, manual_category: 1 });
+export const setStatus = (key, s) => updateMail(key, { status: s });
+
+const insertMail = db.prepare(`INSERT OR IGNORE INTO mails(key, account_id, uid, uid_validity, from_name, from_email, subject, date, preview,
+  body_text, body_html, category, confidence, seen_on_server, attachment_names, press_kit_links, partial)
+  VALUES(:key, :account_id, :uid, :uid_validity, :from_name, :from_email, :subject, :date, :preview, :body_text, :body_html,
+  :category, :confidence, :seen_on_server, :attachment_names, :press_kit_links, :partial)`);
+
+export async function scanAll() {
+  if (status.scanning) return { found: 0, errors: ['A scan is already running.'] };
+  const settings = getSettings();
+  status.scanning = true;
+  status.errors = [];
+  changed('status');
+  let found = 0;
+  try {
+    const known = new Set(db.prepare('SELECT key FROM mails').all().map((r) => r.key));
+    for (const a of listAccounts()) {
+      status.scanStatus = `Scanning ${a.display_name || a.email}…`;
+      changed('status');
+      try {
+        const rows = await scanAccount(a, passwordOf(a), {
+          days: settings.daysToScan,
+          unreadOnly: settings.unreadOnly,
+          maxMessages: settings.maxPerAccount,
+          knownKeys: known,
+          onProgress: (s) => { status.scanStatus = s; changed('status'); },
+        });
+        for (const r of rows) found += insertMail.run(r).changes;
+      } catch (e) {
+        status.errors.push(`${a.display_name || a.email}: ${friendly(e)}`);
+      }
+    }
+  } finally {
+    status.scanning = false;
+    status.scanStatus = null;
+    status.lastScan = new Date().toISOString();
+    changed('mails');
+  }
+  return { found, errors: status.errors };
+}
+
+export function friendly(e) {
+  const s = String(e?.responseText || e?.message || e);
+  if (e?.authenticationFailed || /AUTHENTICATIONFAILED|invalid credentials|LOGIN failed|Authentication failed/i.test(s)) {
+    return 'Login failed. Check the password (most providers need an app password).';
+  }
+  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH/.test(s)) return 'Could not reach the mail server.';
+  return s;
+}
+
+// ---------- actions ----------
+/** "I'm interested": mark read on the server + download press kit/images. */
+export async function markInterested(key) {
+  let mail = getMail(key);
+  if (!mail) throw new Error('Email not found.');
+  const account = getAccount(mail.accountId);
+  if (!account) throw new Error('That account no longer exists.');
+  const pw = passwordOf(account);
+  try {
+    setBusy(key, 'Marking as read…');
+    await markRead(account, pw, mail);
+    updateMail(key, { seen_on_server: 1, status: mail.status === 'pickedUp' ? 'pickedUp' : 'interested' });
+
+    setBusy(key, 'Fetching full email…');
+    const { msg, parsed } = await fetchFull(account, pw, mail);
+    if (mail.partial) {
+      const fresh = buildMail(account, mail.uidValidity, msg, parsed);
+      updateMail(key, {
+        preview: fresh.preview, body_text: fresh.body_text, body_html: fresh.body_html, attachment_names: fresh.attachment_names,
+        press_kit_links: fresh.press_kit_links, partial: 0, ...(mail.manualCategory ? {} : { category: fresh.category }),
+      });
+      mail = getMail(key);
+    }
+    setBusy(key, 'Downloading press kit…');
+    const r = await downloadAssets(mail, parsed, { onProgress: (s) => setBusy(key, s) });
+    updateMail(key, { download_folder: r.folder, downloaded_files: JSON.stringify(r.files), manual_links: JSON.stringify(r.manual) });
+    return getMail(key);
+  } finally {
+    setBusy(key, null);
+  }
+}
+
+/** "Pick up": mark read, grab assets, and have Claude write a draft post. */
+export async function pickUp(key) {
+  if (!getSecret('anthropic')) throw new Error('Add your Anthropic API key in Settings → AI writer first.');
+  let mail = getMail(key);
+  if (!mail) throw new Error('Email not found.');
+  if (!mail.downloadFolder) mail = await markInterested(key);
+  updateMail(key, { status: 'pickedUp' });
+  const art = startArticle(key);
+  return { mail: getMail(key), articleId: art };
+}
+
+// ---------- articles ----------
+export const listArticles = () => db.prepare(`SELECT a.*, m.subject AS mail_subject, m.from_name, m.from_email, m.category
+  FROM articles a LEFT JOIN mails m ON m.key = a.mail_key ORDER BY a.created_at DESC`).all();
+export const getArticle = (id) => db.prepare('SELECT * FROM articles WHERE id = ?').get(id);
+export function updateArticle(id, { title, body }) {
+  db.prepare('UPDATE articles SET title = COALESCE(?, title), body = COALESCE(?, body) WHERE id = ?').run(title ?? null, body ?? null, id);
+  changed('articles');
+}
+export function deleteArticle(id) {
+  db.prepare('DELETE FROM articles WHERE id = ?').run(id);
+  changed('articles');
+}
+
+/** Starts (or restarts) writing the article for a mail in the background. Returns the article id. */
+export function startArticle(mailKey) {
+  const mail = getMail(mailKey);
+  let art = db.prepare('SELECT * FROM articles WHERE mail_key = ?').get(mailKey);
+  if (!art) {
+    const id = randomUUID();
+    db.prepare(`INSERT INTO articles(id, mail_key, title, body, state, created_at) VALUES(?,?,?,?, 'writing', ?)`).run(id, mailKey, mail.subject, '', new Date().toISOString());
+    art = getArticle(id);
+  } else {
+    db.prepare(`UPDATE articles SET state='writing', error=NULL, body='' WHERE id = ?`).run(art.id);
+  }
+  changed('articles');
+  const id = art.id;
+  (async () => {
+    let settings = getSettings();
+    if (!settings.styleSamples.length) {
+      await refreshStyleSamples().catch(() => {});
+      settings = getSettings();
+    }
+    let last = 0;
+    try {
+      const text = await writeArticle({
+        apiKey: getSecret('anthropic'),
+        settings,
+        mail,
+        onText: (t) => {
+          const now = Date.now();
+          if (now - last < 150) return;
+          last = now;
+          const { title, body } = splitTitle(t);
+          bus.emit('event', { type: 'article', id, title: title || mail.subject, body });
+        },
+      });
+      const { title, body } = splitTitle(text);
+      db.prepare(`UPDATE articles SET title=?, body=?, state='ready', error=NULL WHERE id=?`).run(title || mail.subject, body, id);
+    } catch (e) {
+      db.prepare(`UPDATE articles SET state='failed', error=? WHERE id=?`).run(String(e.message || e), id);
+    }
+    changed('articles');
+  })();
+  return id;
+}
+
+export async function refreshStyleSamples() {
+  const s = getSettings();
+  const samples = await fetchStyleSamples({ feedUrl: s.styleFeedUrl, author: s.authorName });
+  if (samples.length) {
+    setSetting('app', { ...getSettings(), styleSamples: samples });
+    changed('settings');
+  }
+  return samples.length;
+}
+
+// ---------- background scanning ----------
+let timer = null;
+export function scheduleScans() {
+  clearInterval(timer);
+  const mins = Number(getSettings().scanIntervalMinutes) || 0;
+  if (mins > 0) timer = setInterval(() => { if (listAccounts().length) scanAll().catch(() => {}); }, mins * 60_000);
+}

@@ -1,0 +1,84 @@
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { config } from './config.js';
+
+export const db = new DatabaseSync(path.join(config.dataDir, 'breezemail.db'));
+db.exec(`
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, expires INTEGER);
+CREATE TABLE IF NOT EXISTS accounts (
+  id TEXT PRIMARY KEY, email TEXT NOT NULL, display_name TEXT, imap_host TEXT NOT NULL, imap_port INTEGER NOT NULL,
+  secure INTEGER NOT NULL DEFAULT 1, username TEXT NOT NULL, mailbox TEXT NOT NULL DEFAULT 'INBOX', password_enc TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS mails (
+  key TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  uid INTEGER NOT NULL, uid_validity TEXT NOT NULL,
+  from_name TEXT, from_email TEXT, subject TEXT, date TEXT, preview TEXT, body_text TEXT, body_html TEXT,
+  category TEXT, confidence REAL, manual_category INTEGER DEFAULT 0, seen_on_server INTEGER DEFAULT 0,
+  status TEXT DEFAULT 'fresh', attachment_names TEXT DEFAULT '[]', press_kit_links TEXT DEFAULT '[]',
+  download_folder TEXT, downloaded_files TEXT DEFAULT '[]', manual_links TEXT DEFAULT '[]', partial INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS mails_date ON mails(date DESC);
+CREATE TABLE IF NOT EXISTS articles (
+  id TEXT PRIMARY KEY, mail_key TEXT NOT NULL REFERENCES mails(key) ON DELETE CASCADE,
+  title TEXT, body TEXT, state TEXT, error TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+`);
+// Anything left "writing" from a previous run was interrupted.
+db.prepare(`UPDATE articles SET state='failed', error='Interrupted by a restart. Tap regenerate.' WHERE state='writing'`).run();
+
+const getStmt = db.prepare('SELECT value FROM settings WHERE key = ?');
+const setStmt = db.prepare('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+
+export function getSetting(key, fallback = null) {
+  const row = getStmt.get(key);
+  return row ? JSON.parse(row.value) : fallback;
+}
+export function setSetting(key, value) {
+  setStmt.run(key, JSON.stringify(value));
+}
+
+export const DEFAULT_SETTINGS = {
+  themeMode: 'system',
+  daysToScan: 14,
+  unreadOnly: true,
+  maxPerAccount: 150,
+  scanIntervalMinutes: 15,
+  authorName: 'Martin Hosking',
+  siteName: 'Controller Nerds',
+  styleFeedUrl: 'https://www.controllernerds.co.uk/feed/',
+  styleNotes: '',
+  styleSamples: [],
+  updateRepo: config.defaultRepo,
+  autoCheckUpdates: true,
+  autoZipToDevice: true,
+};
+
+export function getSettings() {
+  return { ...DEFAULT_SETTINGS, ...getSetting('app', {}) };
+}
+export function saveSettings(patch) {
+  const next = { ...getSettings(), ...patch };
+  setSetting('app', next);
+  return next;
+}
+
+const JSON_COLS = ['attachment_names', 'press_kit_links', 'downloaded_files', 'manual_links'];
+export function rowToMail(r, { withBody = true } = {}) {
+  if (!r) return null;
+  const m = {
+    key: r.key, accountId: r.account_id, uid: r.uid, uidValidity: r.uid_validity,
+    fromName: r.from_name || '', fromEmail: r.from_email || '', subject: r.subject || '(no subject)', date: r.date,
+    preview: r.preview || '', category: r.category, confidence: r.confidence, manualCategory: !!r.manual_category,
+    seenOnServer: !!r.seen_on_server, status: r.status, downloadFolder: r.download_folder, partial: !!r.partial,
+  };
+  for (const c of JSON_COLS) m[c.replace(/_([a-z])/g, (_, x) => x.toUpperCase())] = JSON.parse(r[c] || '[]');
+  if (withBody) {
+    m.bodyText = r.body_text || '';
+    m.bodyHtml = r.body_html || '';
+  }
+  return m;
+}

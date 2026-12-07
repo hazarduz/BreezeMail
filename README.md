@@ -1,89 +1,107 @@
 # BreezeMail
 
-BreezeMail is a modern email triage app for **Windows** and **Android**, built for games media. It scans your inboxes, sorts PR mail by sender and topic, pulls press kits and images to your device when you're interested, and drafts articles in your own writing voice.
+A self-hosted inbox sorter for games press. Run it in Docker on a PC, NAS or Raspberry Pi, then open it from any browser on Windows, Android or anything else. You can also install it as an app.
 
-## What it does
+- **Multiple accounts.** Add as many IMAP inboxes as you like (Gmail, Outlook, Yahoo, iCloud, Zoho, Fastmail and GMX presets, with auto-detect for other domains).
+- **Sorting.** Mail is grouped by sender and topic: review code or key, game demo or playtest, press release or news, event or interview invite, coverage request, newsletter, and sale or promo. You can change a category by hand.
+- **I'm interested.** Marks the email as read and downloads its attachments, press kits (Dropbox, Google Drive, OneDrive and press kit pages) and images to the server. It can also hand you everything as a one-click zip.
+- **Pick up & write.** Marks the email as read, then Claude drafts a post in your voice, learned from your own posts on Controller Nerds. You can edit it, copy it as Markdown or plain text, or regenerate it.
+- **Read-only.** The only change BreezeMail ever makes to your real mailbox is setting the "read" flag on an email you chose. It never deletes, moves, replies or sends. Scanning uses peek fetches, so just looking doesn't mark anything read.
+- **Themes.** Light and dark modes, or follow the system setting.
+- **Updates.** On launch BreezeMail checks GitHub Releases. If there's a newer version it shows the patch notes for every release since yours, with **Update Now** and **Update Later** buttons.
 
-| | |
-|---|---|
-| **Multiple inboxes** | Add any number of IMAP accounts. Presets cover Gmail, Outlook, Yahoo, iCloud, Zoho, Fastmail and GMX, and custom domains are auto-detected. |
-| **Topic sorting** | Every email is tagged as *Review Code / Key*, *Game Demo / Playtest*, *Press Release / News*, *Event / Interview Invite*, *Coverage Request*, *Newsletter*, *Sale / Promo* or *Other*. Filter by topic or account, search by sender/subject/content, or group by sender. You can re-tag any email by hand. |
-| **I'm interested** | Marks the email as read, then downloads its attachments, inline images, and any press kits it links to (Dropbox, Google Drive, OneDrive, presskit()/press kit web pages, direct ZIP/image links) into `Downloads/BreezeMail/<date sender - subject>/`. Links that can only be opened in a browser (WeTransfer, Mega and similar) are listed in `_email.txt` in that folder. |
-| **Pick up & write** | Marks the email as read, grabs the assets, and has Claude write a draft post as you. It learns your voice from your own posts on controllernerds.co.uk (Settings → AI writer → *Fetch my posts*). Drafts can be edited, regenerated and copied as Markdown or plain text. |
-| **Light and dark mode** | Follows the system theme by default, or you can pick one. |
-| **OTA updates** | On launch BreezeMail checks GitHub Releases. If there's a newer version you get **Update Now** / **Update Later** and the patch notes for *every* release since the one you have installed. |
+## Install (Docker Compose)
 
-### What BreezeMail does to your real inbox
+1. Create a folder on the machine that will host BreezeMail and put `docker-compose.yml` and `.env.example` in it. Both are in this repo and attached to every Release.
+2. Copy `.env.example` to `.env` and set `UPDATER_TOKEN` to a random string:
+   ```bash
+   openssl rand -hex 32
+   ```
+3. The repository is private, so its image on GHCR is private too. Either make the package public (GitHub → your profile → Packages → breezemail → Package settings → Change visibility), or log the host in once with a [personal access token](https://github.com/settings/tokens) that has `read:packages`:
+   ```bash
+   echo YOUR_TOKEN | docker login ghcr.io -u hazarduz --password-stdin
+   ```
+   Also put the same username and token in `.env` as `GHCR_USERNAME` / `GHCR_TOKEN`, so the updater can pull new versions.
+4. Start it:
+   ```bash
+   docker compose up -d
+   ```
+5. Open `http://<host>:8080` and choose a password. That's the first-run screen.
 
-Only one thing: it **marks an email as read** when you tap *I'm interested* or *Pick up*. Every fetch uses IMAP `BODY.PEEK`, so just scanning or opening an email never changes its read state. BreezeMail never moves, deletes, flags or sends anything.
+Your data (database, encrypted secrets, downloads) lives in `./data`.
 
-## Install
+## First steps in the app
 
-Grab the latest build from **Releases**:
+1. **Accounts → Add account.** Enter the email address and an *app password*.
+   - Gmail: turn on 2-Step Verification, then create one at <https://myaccount.google.com/apppasswords>.
+   - Yahoo, iCloud, Zoho and Fastmail work the same way.
+   - Outlook.com/Hotmail may refuse password IMAP logins on some accounts (Microsoft is moving to OAuth-only). If you get a login error there, forward that mail to another inbox, or use a custom domain hosted elsewhere.
+2. **Settings → AI writing.** Paste an Anthropic API key from <https://console.anthropic.com>, then press **Fetch my posts**. BreezeMail reads your recent Controller Nerds posts so it can copy your voice. You can add your own style notes too.
+3. **Settings → Updates.** Because the repo is private, add a GitHub token with read access to it (a fine-grained token with *Contents: read-only* on hazarduz/BreezeMail). Without it the update check can't see Releases.
 
-- **Android:** `BreezeMail-Android-x.y.z.apk`. The first time, allow your browser or file manager to install unknown apps. Later updates come from inside the app (allow BreezeMail to install unknown apps when asked).
-- **Windows:** `BreezeMail-Windows-Setup-x.y.z.exe` installs per-user with no admin prompt. A portable zip is attached too.
+### Install as an app
 
-## First-run setup
+- **Windows (Edge/Chrome):** open BreezeMail, then use the install icon in the address bar, or *Settings → Install app*.
+- **Android (Chrome):** menu → *Add to Home screen* / *Install app*.
 
-1. **Accounts → Add account.** Enter your address and an **app password**. Gmail, Yahoo, iCloud and most providers with 2-step verification won't accept your normal password over IMAP. Gmail also needs IMAP turned on in its settings.
-   - Personal Outlook.com/Hotmail accounts: Microsoft is retiring password sign-in for IMAP. If login fails, forward that mailbox to a Gmail or other IMAP account and add that one instead.
-2. **Settings → AI writer.** Paste an Anthropic API key from [console.anthropic.com](https://console.anthropic.com). It's stored in the OS keystore (Android Keystore or Windows Credential Manager). Then tap **Fetch my posts** so the writer can study your style. You can also add your own style notes.
-3. **Settings → Updates.** This repository is **private**, so the updater needs a GitHub token to see releases. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) scoped to this repository only, with **Contents: Read-only**, and paste it in. If you make the repo public instead, no token is needed.
+Browsers only allow installing from HTTPS or localhost. To use BreezeMail away from home or install it on your phone, put it behind HTTPS. Two good options are [Tailscale](https://tailscale.com) (`tailscale serve 8080`), or a reverse proxy such as Caddy or Nginx Proxy Manager. Behind a proxy, set `TRUST_PROXY=true` so login rate limiting sees real client IPs. Don't expose port 8080 directly to the internet.
 
-## Releasing a new version (the automatic builds)
+## Updates
 
-GitHub Actions (`.github/workflows/release.yml`) builds the Android APK and the Windows installer on every push. When the version in `pubspec.yaml` doesn't have a release yet, it publishes one, using that version's section of `CHANGELOG.md` as the notes.
+`UPDATE_MODE` controls what **Update Now** does:
+
+| Mode | How it updates |
+| --- | --- |
+| `docker` (compose default) | The small `breezemail-updater` sidecar pulls the new image and recreates the container with the same settings and volume. If the new one fails to start, it rolls back. |
+| `git` | For running from a git checkout with `npm start` under a process manager (systemd, pm2). BreezeMail checks out the new tag, runs `npm ci` and exits so the manager restarts it. |
+| `none` | Shows the notes and tells you to update manually (`docker compose pull && docker compose up -d`). |
+
+The sidecar needs the Docker socket. It only accepts requests carrying `UPDATER_TOKEN` and only ever touches the container named `breezemail`.
+
+## Running without Docker
+
+You need Node.js 22.13 or later.
 
 ```bash
-python3 scripts/bump_version.py 0.2.0 "Added X" "Fixed Y"
-git commit -am "Release 0.2.0" && git push
+npm ci
 ```
-
-### One-time: Android signing secrets
-
-Android only installs an update over an existing app if both are signed with the **same key**, so release APKs are signed with a permanent key kept in repository secrets (Settings → Secrets and variables → Actions):
-
-| Secret | Value |
-|---|---|
-| `ANDROID_KEYSTORE_BASE64` | the keystore file, base64-encoded on one line |
-| `ANDROID_KEYSTORE_PASSWORD` | keystore password |
-| `ANDROID_KEY_ALIAS` | key alias |
-| `ANDROID_KEY_PASSWORD` | key password |
-
-Until those secrets exist, CI still builds a **debug-signed test APK and the Windows installer** and attaches them to the workflow run as artifacts, but it won't publish a Release. Keep a backup of the keystore. If you lose it, future APKs can't update over existing installs.
-
-To make your own key instead:
 
 ```bash
-keytool -genkeypair -keystore breezemail-release.jks -alias breezemail -keyalg RSA -keysize 4096 -validity 10000
+npm start
 ```
 
-## Developing
+Useful environment variables:
 
-Flutter 3.50 (stable).
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `PORT` | `8080` | Port the web app listens on |
+| `DATA_DIR` | `./data` | Where the database, secrets and downloads are stored |
+| `BREEZEMAIL_PASSWORD` | *(unset)* | Skips the first-run password screen |
+| `BREEZEMAIL_SECRET` | *(generated)* | Encryption key for stored secrets; if unset, one is generated in `DATA_DIR/secret.key` |
+| `TRUST_PROXY` | `false` | Set to `true` behind a reverse proxy |
+| `UPDATE_MODE` | `none` | See [Updates](#updates) |
+| `UPDATE_REPO` | `hazarduz/BreezeMail` | Repo whose Releases are checked |
+| `IMAP_ALLOW_SELF_SIGNED` | `false` | Accept self-signed IMAP certificates (home mail servers) |
+| `PUID` / `PGID` | `1000` | User the container drops to |
+
+## Releasing a new version
 
 ```bash
-flutter pub get
-flutter run -d windows     # or an Android device
-flutter test
+node scripts/bump-version.js 0.2.0 "Added something" "Fixed something else"
 ```
 
-Project layout:
+Then commit and push. GitHub Actions runs the tests, builds the multi-arch image (`ghcr.io/hazarduz/breezemail:<version>` and `:latest`), and publishes a `v0.2.0` Release whose notes come from `CHANGELOG.md`. Running copies of BreezeMail will offer the update the next time they're opened.
 
+Every push also publishes `:edge` and `:sha-<commit>` images for testing.
+
+## Development
+
+```bash
+npm run dev
 ```
-lib/
-  main.dart                 app + theme mode
-  app_state.dart            accounts, scanning, interested / pick-up actions
-  models.dart
-  services/
-    mail_service.dart       IMAP (read-only + mark as read)
-    classifier.dart         offline topic classifier
-    asset_downloader.dart   attachments, press kits, images
-    ai_writer.dart          Claude API article writer (streams)
-    style_samples.dart      pulls your posts for style matching
-    updater.dart            GitHub Releases OTA
-  ui/                       inbox, email detail, articles, accounts, settings, update dialog
-installer/windows/          Inno Setup script
-scripts/                    version bump + release-notes extraction
+
+```bash
+npm test
 ```
+
+The server is plain Node (Express, `node:sqlite`, imapflow). The front end is dependency-free vanilla JS in `public/`.

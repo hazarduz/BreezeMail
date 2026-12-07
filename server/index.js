@@ -1,0 +1,234 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import { ZipArchive } from 'archiver';
+import { config } from './config.js';
+import { db, getSettings, saveSettings, getSetting, setSetting } from './db.js';
+import { hashPassword, verifyPassword, randomToken } from './crypto.js';
+import { CATEGORIES } from './classifier.js';
+import { PRESETS, presetFor, discover, testConnection } from './mail.js';
+import { IMAGE_EXT, sanitizeName } from './links.js';
+import { checkForUpdate, applyUpdate } from './updater.js';
+import * as core from './core.js';
+
+const app = express();
+if (config.trustProxy) app.set('trust proxy', true);
+app.use(express.json({ limit: '2mb' }));
+app.use(cookieParser());
+
+// ---------- auth ----------
+if (config.initialPassword && !getSetting('auth')) setSetting('auth', hashPassword(config.initialPassword));
+const SESSION_DAYS = 30;
+const loginAttempts = new Map();
+
+function sessionValid(token) {
+  if (!token) return false;
+  const row = db.prepare('SELECT expires FROM sessions WHERE token = ?').get(token);
+  return !!row && row.expires > Date.now();
+}
+function startSession(req, res) {
+  const token = randomToken();
+  db.prepare('INSERT INTO sessions(token, expires) VALUES(?, ?)').run(token, Date.now() + SESSION_DAYS * 86400_000);
+  db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now());
+  res.cookie('bm_session', token, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: SESSION_DAYS * 86400_000 });
+}
+
+app.get('/api/auth/status', (req, res) => {
+  res.json({ configured: !!getSetting('auth'), loggedIn: sessionValid(req.cookies.bm_session), version: config.version });
+});
+app.post('/api/auth/setup', (req, res) => {
+  if (getSetting('auth')) return res.status(409).json({ error: 'Already set up.' });
+  const pw = String(req.body?.password || '');
+  if (pw.length < 8) return res.status(400).json({ error: 'Use at least 8 characters.' });
+  setSetting('auth', hashPassword(pw));
+  startSession(req, res);
+  res.json({ ok: true });
+});
+app.post('/api/auth/login', (req, res) => {
+  const ip = req.ip;
+  const a = loginAttempts.get(ip) || { n: 0, until: 0 };
+  if (a.until > Date.now()) return res.status(429).json({ error: 'Too many attempts. Wait a minute.' });
+  if (!verifyPassword(String(req.body?.password || ''), getSetting('auth'))) {
+    a.n++;
+    if (a.n >= 5) { a.until = Date.now() + 60_000; a.n = 0; }
+    loginAttempts.set(ip, a);
+    return res.status(401).json({ error: 'Wrong password.' });
+  }
+  loginAttempts.delete(ip);
+  startSession(req, res);
+  res.json({ ok: true });
+});
+app.post('/api/auth/logout', (req, res) => {
+  db.prepare('DELETE FROM sessions WHERE token = ?').run(req.cookies.bm_session || '');
+  res.clearCookie('bm_session').json({ ok: true });
+});
+
+app.use('/api', (req, res, next) => (sessionValid(req.cookies.bm_session) ? next() : res.status(401).json({ error: 'Not logged in.' })));
+
+const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => res.status(400).json({ error: core.friendly(e) }));
+
+// ---------- state ----------
+function publicSettings() {
+  const s = getSettings();
+  return { ...s, hasAnthropicKey: !!core.getSecret('anthropic'), hasGithubToken: !!core.getSecret('github'), updateMode: config.updateMode };
+}
+app.get('/api/state', (req, res) => {
+  res.json({
+    version: config.version,
+    categories: CATEGORIES,
+    presets: PRESETS.map(({ name, domains, help }) => ({ name, domains, help })),
+    accounts: core.listAccounts().map(core.publicAccount),
+    settings: publicSettings(),
+    status: core.status,
+  });
+});
+
+app.get('/api/events', (req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.write(': hello\n\n');
+  const send = (e) => res.write(`data: ${JSON.stringify(e)}\n\n`);
+  const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+  core.bus.on('event', send);
+  req.on('close', () => { clearInterval(ping); core.bus.off('event', send); });
+});
+
+// ---------- accounts ----------
+app.get('/api/accounts/preset', wrap(async (req, res) => {
+  const email = String(req.query.email || '');
+  const p = presetFor(email);
+  if (p) return res.json({ name: p.name, host: p.host, port: p.port, secure: true, help: p.help });
+  const d = await discover(email);
+  res.json(d ? { ...d, name: null, help: null } : {});
+}));
+app.post('/api/accounts', wrap(async (req, res) => {
+  const input = req.body || {};
+  if (!String(input.email || '').includes('@')) throw new Error('Enter a valid email address.');
+  if (!input.imapHost) {
+    const p = presetFor(input.email) || (await discover(input.email));
+    Object.assign(input, { imapHost: p.host, imapPort: p.port, secure: p.secure ?? true });
+  }
+  const existing = input.id ? core.getAccount(input.id) : null;
+  const pw = input.password || (existing ? (await import('./crypto.js')).decrypt(existing.password_enc) : '');
+  if (!pw) throw new Error('Enter the password (or app password).');
+  await testConnection(core.accountRowFor(input), pw);
+  const saved = core.saveAccount(input, input.password || null);
+  res.json(core.publicAccount(saved));
+  if (core.listAccounts().length) core.scanAll().catch(() => {});
+}));
+app.delete('/api/accounts/:id', (req, res) => {
+  core.deleteAccount(req.params.id);
+  res.json({ ok: true });
+});
+
+// ---------- mails ----------
+app.get('/api/mails', (req, res) => res.json(core.listMails()));
+app.get('/api/mails/:key', (req, res) => {
+  const m = core.getMail(req.params.key);
+  if (!m) return res.status(404).json({ error: 'Not found' });
+  const art = db.prepare('SELECT id, title, state FROM articles WHERE mail_key = ?').get(m.key);
+  res.json({ ...m, article: art || null });
+});
+app.post('/api/scan', wrap(async (req, res) => res.json(await core.scanAll())));
+app.post('/api/mails/:key/interested', wrap(async (req, res) => res.json(await core.markInterested(req.params.key))));
+app.post('/api/mails/:key/pickup', wrap(async (req, res) => res.json(await core.pickUp(req.params.key))));
+app.post('/api/mails/:key/status', wrap(async (req, res) => {
+  const s = req.body?.status;
+  if (!['fresh', 'interested', 'pickedUp', 'dismissed'].includes(s)) throw new Error('Bad status');
+  core.setStatus(req.params.key, s);
+  res.json({ ok: true });
+}));
+app.post('/api/mails/:key/category', wrap(async (req, res) => {
+  if (!CATEGORIES.some((c) => c.id === req.body?.category)) throw new Error('Bad category');
+  core.setCategory(req.params.key, req.body.category);
+  res.json({ ok: true });
+}));
+
+function mailFolder(key) {
+  const m = core.getMail(key);
+  if (!m?.downloadFolder) return null;
+  const dir = path.join(config.downloadsDir, m.downloadFolder);
+  return dir.startsWith(config.downloadsDir + path.sep) && fs.existsSync(dir) ? { m, dir } : null;
+}
+app.get('/api/mails/:key/files/:name', (req, res) => {
+  const f = mailFolder(req.params.key);
+  if (!f) return res.status(404).end();
+  const file = path.join(f.dir, path.basename(req.params.name));
+  if (!fs.existsSync(file)) return res.status(404).end();
+  const inline = IMAGE_EXT.some((e) => file.toLowerCase().endsWith(e)) && req.query.download !== '1';
+  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+  inline ? res.sendFile(file) : res.download(file);
+});
+app.get('/api/mails/:key/zip', (req, res) => {
+  const f = mailFolder(req.params.key);
+  if (!f) return res.status(404).end();
+  res.attachment(`${sanitizeName(f.m.downloadFolder, 120)}.zip`);
+  const zip = new ZipArchive({ zlib: { level: 1 } });
+  zip.on('error', () => res.destroy());
+  zip.pipe(res);
+  zip.directory(f.dir, false);
+  zip.finalize();
+});
+
+// ---------- articles ----------
+app.get('/api/articles', (req, res) => res.json(core.listArticles()));
+app.get('/api/articles/:id', (req, res) => {
+  const a = core.getArticle(req.params.id);
+  a ? res.json(a) : res.status(404).json({ error: 'Not found' });
+});
+app.put('/api/articles/:id', (req, res) => {
+  core.updateArticle(req.params.id, req.body || {});
+  res.json(core.getArticle(req.params.id));
+});
+app.delete('/api/articles/:id', (req, res) => {
+  core.deleteArticle(req.params.id);
+  res.json({ ok: true });
+});
+app.post('/api/articles/:id/regenerate', wrap(async (req, res) => {
+  const a = core.getArticle(req.params.id);
+  if (!a) throw new Error('Not found');
+  if (!core.getSecret('anthropic')) throw new Error('Add your Anthropic API key in Settings → AI writer first.');
+  res.json({ id: core.startArticle(a.mail_key) });
+}));
+
+// ---------- settings ----------
+const EDITABLE = ['themeMode', 'daysToScan', 'unreadOnly', 'maxPerAccount', 'scanIntervalMinutes', 'authorName', 'siteName',
+  'styleFeedUrl', 'styleNotes', 'updateRepo', 'autoCheckUpdates', 'autoZipToDevice', 'styleSamples'];
+app.put('/api/settings', (req, res) => {
+  const patch = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => EDITABLE.includes(k)));
+  saveSettings(patch);
+  if ('scanIntervalMinutes' in patch) core.scheduleScans();
+  core.bus.emit('event', { type: 'changed', what: 'settings' });
+  res.json(publicSettings());
+});
+app.put('/api/secrets', (req, res) => {
+  const b = req.body || {};
+  if ('anthropicKey' in b) core.setSecret('anthropic', String(b.anthropicKey || '').trim());
+  if ('githubToken' in b) core.setSecret('github', String(b.githubToken || '').trim());
+  res.json(publicSettings());
+});
+app.post('/api/password', (req, res) => {
+  const { current, next } = req.body || {};
+  if (!verifyPassword(String(current || ''), getSetting('auth'))) return res.status(401).json({ error: 'Current password is wrong.' });
+  if (String(next || '').length < 8) return res.status(400).json({ error: 'Use at least 8 characters.' });
+  setSetting('auth', hashPassword(next));
+  db.prepare('DELETE FROM sessions WHERE token != ?').run(req.cookies.bm_session);
+  res.json({ ok: true });
+});
+app.post('/api/style/fetch', wrap(async (req, res) => res.json({ count: await core.refreshStyleSamples() })));
+
+// ---------- updates ----------
+app.get('/api/update/check', wrap(async (req, res) => {
+  res.json(await checkForUpdate({ repo: getSettings().updateRepo, token: core.getSecret('github') }));
+}));
+app.post('/api/update/apply', wrap(async (req, res) => res.json(await applyUpdate(String(req.body?.version || '')))));
+
+// ---------- static UI ----------
+app.use(express.static(path.join(config.root, 'public'), { index: 'index.html', maxAge: 0 }));
+app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(config.root, 'public', 'index.html')));
+
+app.listen(config.port, () => {
+  console.log(`BreezeMail v${config.version} on http://0.0.0.0:${config.port} (data: ${config.dataDir}, updates: ${config.updateMode})`);
+  core.scheduleScans();
+  if (core.listAccounts().length) setTimeout(() => core.scanAll().catch(() => {}), 3000);
+});

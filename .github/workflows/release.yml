@@ -1,9 +1,10 @@
 name: Build & Release
 
-# Every push builds the Android APK and Windows installer.
-# If the version in pubspec.yaml has no GitHub Release yet, a release is
-# published with notes taken from CHANGELOG.md — that's what the in-app
-# OTA updater picks up.
+# Every push runs the tests and builds the Docker image (amd64 + arm64, so it runs
+# on PCs, NAS boxes and Raspberry Pis). When the version in package.json has no
+# GitHub Release yet, the image is tagged :<version> and :latest and a Release is
+# published with that version's notes from CHANGELOG.md. BreezeMail's in-app
+# updater reads those Releases.
 on:
   push:
     branches: [main, 'claude/**']
@@ -11,141 +12,102 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  FLUTTER_VERSION: '3.50.2'
-
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
   prepare:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
-      build_number: ${{ steps.v.outputs.build_number }}
       should_release: ${{ steps.v.outputs.should_release }}
+      image: ${{ steps.v.outputs.image }}
     steps:
       - uses: actions/checkout@v4
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(grep -E '^version:' pubspec.yaml | sed -E 's/version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
-          IFS=. read -r major minor patch <<< "$version"
-          build_number=$(( major * 1000000 + minor * 1000 + patch ))
+          version=$(node -p "require('./package.json').version")
           if gh api "repos/${{ github.repository }}/releases/tags/v$version" >/dev/null 2>&1; then
             should_release=false
           else
             should_release=true
           fi
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
           echo "should_release=$should_release" >> "$GITHUB_OUTPUT"
-          echo "Version $version (build $build_number), new release: $should_release"
-      - name: Extract release notes from CHANGELOG.md
-        run: python3 scripts/release_notes.py "${{ steps.v.outputs.version }}" > release-notes.md && cat release-notes.md
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "Version $version, new release: $should_release, image: $image"
+      - run: node scripts/release-notes.js "${{ steps.v.outputs.version }}" > release-notes.md && cat release-notes.md
       - uses: actions/upload-artifact@v4
         with:
           name: release-notes
           path: release-notes.md
 
-  android:
-    needs: prepare
+  image:
+    needs: [test, prepare]
     runs-on: ubuntu-latest
-    outputs:
-      signed: ${{ steps.signing.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-      - name: Set up release signing
-        id: signing
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: tags
         run: |
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is missing, so this APK is a debug-signed test build (download it from this run's artifacts). No GitHub Release will be published until the signing secrets are added, because OTA updates need a stable key."
-            exit 0
+          img="${{ needs.prepare.outputs.image }}"
+          tags="$img:sha-${GITHUB_SHA::7},$img:edge"
+          if [ "${{ needs.prepare.outputs.should_release }}" = "true" ]; then
+            tags="$tags,$img:${{ needs.prepare.outputs.version }},$img:latest"
           fi
-          echo "signed=true" >> "$GITHUB_OUTPUT"
-          echo "$KEYSTORE_B64" | base64 -d > android/app/release.jks
-          cat > android/key.properties <<PROPS
-          storeFile=release.jks
-          storePassword=$KEYSTORE_PASSWORD
-          keyAlias=$KEY_ALIAS
-          keyPassword=$KEY_PASSWORD
-          PROPS
-          sed -i 's/^ *//' android/key.properties
-      - run: flutter pub get
-      - run: flutter build apk --release --build-name=${{ needs.prepare.outputs.version }} --build-number=${{ needs.prepare.outputs.build_number }}
-      - run: |
-          mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk "dist/BreezeMail-Android-${{ needs.prepare.outputs.version }}.apk"
-      - uses: actions/upload-artifact@v4
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
         with:
-          name: android
-          path: dist/*.apk
-
-  windows:
-    needs: prepare
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-      - run: flutter pub get
-      - run: flutter build windows --release --build-name=${{ needs.prepare.outputs.version }} --build-number=${{ needs.prepare.outputs.build_number }}
-      - name: Build installer
-        shell: pwsh
-        run: |
-          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
-            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-            if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
-          }
-          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
-          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          $release = Resolve-Path "build\windows\x64\runner\Release"
-          & $iscc "/DAppVersion=${{ needs.prepare.outputs.version }}" "/DSourceDir=$release" installer\windows\breezemail.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Compress-Archive -Path "$release\*" -DestinationPath "dist\BreezeMail-Windows-Portable-${{ needs.prepare.outputs.version }}.zip"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows
-          path: |
-            dist/*.exe
-            dist/*.zip
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
   release:
-    needs: [prepare, android, windows]
-    if: needs.prepare.outputs.should_release == 'true' && needs.android.outputs.signed == 'true'
+    needs: [prepare, image]
+    if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          path: out
+          name: release-notes
+      - name: Attach docker-compose files
+        run: mkdir -p dist && cp docker-compose.yml .env.example dist/
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.prepare.outputs.version }}
           target_commitish: ${{ github.sha }}
           name: BreezeMail v${{ needs.prepare.outputs.version }}
-          body_path: out/release-notes/release-notes.md
+          body_path: release-notes.md
           files: |
-            out/android/*.apk
-            out/windows/*.exe
-            out/windows/*.zip
+            dist/docker-compose.yml
+            dist/.env.example

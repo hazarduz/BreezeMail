@@ -1,0 +1,35 @@
+# BreezeMail — self-hosted.
+#   1. cp .env.example .env   and set UPDATER_TOKEN (and GHCR_* if the image is private)
+#   2. docker compose up -d
+#   3. open http://<your-server>:8080 on your PC or phone and create your password
+services:
+  breezemail:
+    image: ghcr.io/hazarduz/breezemail:latest
+    container_name: breezemail
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data            # database + downloaded press kits (downloads/ folder)
+    environment:
+      TZ: ${TZ:-Europe/London}
+      UPDATE_MODE: docker
+      UPDATER_URL: http://breezemail-updater:9090
+      UPDATER_TOKEN: ${UPDATER_TOKEN:?Set UPDATER_TOKEN in .env}
+      # BREEZEMAIL_PASSWORD: set to skip the first-run password screen
+      # TRUST_PROXY: "true"     # when running behind a reverse proxy with HTTPS
+
+  # Applies updates when you press "Update Now". Talks to Docker and only ever
+  # recreates the container named "breezemail".
+  breezemail-updater:
+    image: ghcr.io/hazarduz/breezemail:latest
+    container_name: breezemail-updater
+    restart: unless-stopped
+    command: ["node", "server/update-agent.js"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      UPDATER_TOKEN: ${UPDATER_TOKEN:?Set UPDATER_TOKEN in .env}
+      TARGET_CONTAINER: breezemail
+      REGISTRY_USERNAME: ${GHCR_USERNAME:-}
+      REGISTRY_TOKEN: ${GHCR_TOKEN:-}

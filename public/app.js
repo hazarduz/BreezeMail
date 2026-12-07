@@ -1,0 +1,790 @@
+import { renderMarkdown, markdownToPlain } from './markdown.js';
+
+// ---------------------------------------------------------------- helpers
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const enc = encodeURIComponent;
+
+const ICONS = {
+  inbox: 'M4 4h16v10h-4.5a3.5 3.5 0 0 1-7 0H4zm0 12h3.3a5.5 5.5 0 0 0 9.4 0H20v4H4z',
+  spark: 'M12 2l2.2 6.3L20.5 10l-6.3 2.2L12 18.5l-2.2-6.3L3.5 10l6.3-1.7zM19 15l1 2.6 2.6 1-2.6 1L19 22l-1-2.4-2.6-1 2.6-1z',
+  at: 'M12 2a10 10 0 1 0 5 18.7l-1-1.7A8 8 0 1 1 20 12v1.5a1.5 1.5 0 0 1-3 0V12a5 5 0 1 0-1.5 3.5A3.5 3.5 0 0 0 22 13.5V12A10 10 0 0 0 12 2zm0 13a3 3 0 1 1 0-6 3 3 0 0 1 0 6z',
+  tune: 'M3 17v2h6v-2zm0-12v2h10V5zm10 16v-2h8v-2h-8v-2h-2v6zM7 9v2H3v2h4v2h2V9zm14 4v-2H11v2zm-6-4h2V7h4V5h-4V3h-2z',
+  radar: 'M12 2a10 10 0 1 0 10 10h-2a8 8 0 1 1-8-8zm0 4a6 6 0 1 0 6 6h-2a4 4 0 1 1-4-4zm0 4a2 2 0 1 0 2 2l6.4-6.4-1.4-1.4L12.6 10.1A2 2 0 0 0 12 10z',
+  search: 'M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z',
+  people: 'M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0c-.3 0-.6 0-1 .1a4.2 4.2 0 0 1 2 3.4V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z',
+  download: 'M5 20h14v-2H5zm7-18v11.2l-4.6-4.6L6 10l6 6 6-6-1.4-1.4L13 13.2V2z',
+  done: 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z',
+  archive: 'M20.5 5.2 19.1 3.5A1.5 1.5 0 0 0 18 3H6a1.5 1.5 0 0 0-1.2.5L3.5 5.2A2 2 0 0 0 3 6.5V19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.5a2 2 0 0 0-.5-1.3zM12 17.5 6.5 12H10v-2h4v2h3.5zM5.1 5l.8-1h12l.9 1z',
+  unarchive: 'M20.5 5.2 19.1 3.5A1.5 1.5 0 0 0 18 3H6a1.5 1.5 0 0 0-1.2.5L3.5 5.2A2 2 0 0 0 3 6.5V19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.5a2 2 0 0 0-.5-1.3zM14 15v2h-4v-2H6.5L12 9.5l5.5 5.5zM5.1 5l.8-1h12l.9 1z',
+  clip: 'M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6z',
+  zip: 'M20 6h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm-2 6h-2v2h2v2h-2v2h-2v-2h2v-2h-2v-2h2v-2h-2V8h2v2h2z',
+  link: 'M3.9 12a3.1 3.1 0 0 1 3.1-3.1h4V7H7a5 5 0 0 0 0 10h4v-1.9H7A3.1 3.1 0 0 1 3.9 12zM8 13h8v-2H8zm9-6h-4v1.9h4a3.1 3.1 0 0 1 0 6.2h-4V17h4a5 5 0 0 0 0-10z',
+  open: 'M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2zM14 3v2h3.6l-9.8 9.8 1.4 1.4L19 6.4V10h2V3z',
+  back: 'M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z',
+  edit: 'M3 17.2V21h3.8l11-11-3.8-3.8zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8z',
+  copy: 'M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z',
+  refresh: 'M17.6 6.4A8 8 0 1 0 19.7 14h-2.1A6 6 0 1 1 12 6a5.9 5.9 0 0 1 4.2 1.8L13 11h7V4z',
+  trash: 'M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z',
+  plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
+  palette: 'M12 3a9 9 0 0 0 0 18 1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H16a5 5 0 0 0 5-5c0-4.4-4-8-9-8zm-5.5 9a1.5 1.5 0 1 1 1.5-1.5A1.5 1.5 0 0 1 6.5 12zm3-4A1.5 1.5 0 1 1 11 6.5 1.5 1.5 0 0 1 9.5 8zm5 0A1.5 1.5 0 1 1 16 6.5 1.5 1.5 0 0 1 14.5 8zm3 4a1.5 1.5 0 1 1 1.5-1.5 1.5 1.5 0 0 1-1.5 1.5z',
+  folder: 'M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z',
+  rocket: 'M12 2.5s5 2 5 9.5l2.5 3.5-2.5 3.5h-2l-1-2h-4l-1 2H7l-2.5-3.5L7 12c0-7.5 5-9.5 5-9.5zM12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-2 13h4l-2 2z',
+  lock: 'M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm-6 9a2 2 0 1 1 2-2 2 2 0 0 1-2 2zm3.1-9H8.9V6a3.1 3.1 0 0 1 6.2 0z',
+  more: 'M12 8a2 2 0 1 0-2-2 2 2 0 0 0 2 2zm0 2a2 2 0 1 0 2 2 2 2 0 0 0-2-2zm0 6a2 2 0 1 0 2 2 2 2 0 0 0-2-2z',
+  info: 'M11 7h2v2h-2zm0 4h2v6h-2zm1-9a10 10 0 1 0 10 10A10 10 0 0 0 12 2z',
+  key: 'M12.6 10A6 6 0 1 0 12.6 14H17v4h4v-4h2v-4zM7 14a2 2 0 1 1 2-2 2 2 0 0 1-2 2z',
+  game: 'M21.6 16.6 20.2 9A4 4 0 0 0 16.3 6H7.7a4 4 0 0 0-3.9 3l-1.4 7.6A2.6 2.6 0 0 0 5 19.6a2.6 2.6 0 0 0 1.9-.8L9.5 16h5l2.6 2.8a2.6 2.6 0 0 0 4.5-2.2zM11 11H9v2H8v-2H6v-1h2V8h1v2h2zm4-1a1 1 0 1 1 1-1 1 1 0 0 1-1 1zm2 3a1 1 0 1 1 1-1 1 1 0 0 1-1 1z',
+  campaign: 'M18 11v2h4v-2zm-2 6.6 3.2 2.4 1.2-1.6-3.2-2.4zM20.4 5.6 19.2 4 16 6.4l1.2 1.6zM4 9a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h1v4h2v-4h1l5 3V6L8 9zm11.5 3A4.5 4.5 0 0 0 14 8.6v6.8a4.5 4.5 0 0 0 1.5-3.4z',
+  event: 'M17 12h-5v5h5zM16 1v2H8V1H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-1V1zm3 18H5V8h14z',
+  voice: 'M9 13a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4zm7.8-9.6-1.7 1.7a3.2 3.2 0 0 1 0 3.8l1.7 1.7a5.3 5.3 0 0 0 0-7.2zM20.2 2l-1.6 1.6a8.6 8.6 0 0 1 0 11.6l1.6 1.6a10.7 10.7 0 0 0 0-14.8z',
+  news: 'M20 3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM10 17H5v-6h5zm9 0h-7v-2h7zm0-4h-7v-2h7zm0-4H5V7h14z',
+  tag: 'M21.4 11.6l-9-9A2 2 0 0 0 11 2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 .6 1.4l9 9a2 2 0 0 0 2.8 0l7-7a2 2 0 0 0 0-2.8zM5.5 7A1.5 1.5 0 1 1 7 5.5 1.5 1.5 0 0 1 5.5 7z',
+  mail: 'M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5z',
+  read: 'M21.99 8a2 2 0 0 0-.95-1.7L12 1 2.96 6.3A2 2 0 0 0 2 8v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2zM12 13 3.74 7.84 12 3l8.26 4.84z',
+  logout: 'M17 7l-1.4 1.4 2.6 2.6H8v2h10.2l-2.6 2.6L17 17l5-5zM4 5h8V3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8v-2H4z',
+  install: 'M19 9h-4V3H9v6H5l7 7zM5 18v2h14v-2z',
+};
+const icon = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${ICONS[name] || ICONS.mail}"/></svg>`;
+
+const CAT_STYLE = {
+  review: ['#FF8A3D', 'key'], demo: ['#00B894', 'game'], press: ['#2E9BFF', 'campaign'], event: ['#B45CFF', 'event'],
+  request: ['#FF5C8A', 'voice'], newsletter: ['#8D99AE', 'news'], sale: ['#E0A800', 'tag'], other: ['#6C7A89', 'mail'],
+};
+const catLabel = (id) => S.state?.categories.find((c) => c.id === id)?.label || 'Other';
+const catChip = (id) => {
+  const [color, ic] = CAT_STYLE[id] || CAT_STYLE.other;
+  return `<span class="cat" style="color:${color};background:${color}22">${icon(ic, 14)}${esc(catLabel(id))}</span>`;
+};
+
+const GRADS = [['#2E9BFF', '#7B61FF'], ['#FF8A3D', '#FF5C8A'], ['#00B894', '#00C2B8'], ['#B45CFF', '#2E9BFF'], ['#F2B705', '#FF8A3D']];
+function hash(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); }
+const avatar = (name, seed, lg = false) => {
+  const [a, b] = GRADS[hash(seed) % GRADS.length];
+  const letter = (String(name).trim()[0] || '?').toUpperCase();
+  return `<div class="avatar ${lg ? 'lg' : ''}" style="background:linear-gradient(135deg,${a},${b})">${esc(letter)}</div>`;
+};
+
+function friendlyDate(iso) {
+  const d = new Date(iso);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  if (sameDay) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  if (now - d < 6 * 86400000) return d.toLocaleDateString('en-GB', { weekday: 'short' }) + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+const longDate = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const sender = (m) => m.fromName || m.fromEmail || 'Unknown';
+const domainOf = (e) => (e || '').split('@')[1] || e || '';
+const isImage = (f) => /\.(png|jpe?g|gif|webp|bmp|tiff?)$/i.test(f);
+
+function toast(msg, error = false) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (error ? ' error' : '');
+  el.textContent = msg;
+  $('#toasts').append(el);
+  setTimeout(() => el.remove(), error ? 7000 : 4000);
+}
+
+async function api(path, { method = 'GET', body } = {}) {
+  const res = await fetch(path, {
+    method,
+    headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    credentials: 'same-origin',
+  });
+  if (res.status === 401 && !path.startsWith('/api/auth')) {
+    S.auth.loggedIn = false;
+    render();
+    throw new Error('Please log in again.');
+  }
+  const data = res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text();
+  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  return data;
+}
+
+// ---------------------------------------------------------------- state
+const S = {
+  auth: { configured: true, loggedIn: false },
+  state: null,
+  mails: [],
+  articles: [],
+  mailCache: {},
+  live: {}, // articleId -> { title, body } while streaming
+  ui: { view: 'fresh', category: null, account: '', q: '', group: false, editing: false },
+  installPrompt: null,
+};
+
+function applyTheme(mode) {
+  document.documentElement.dataset.theme = mode || 'system';
+  try { localStorage.setItem('bm-theme', mode || 'system'); } catch { /* ignore */ }
+}
+
+async function loadAll() {
+  const [state, mails, articles] = await Promise.all([api('/api/state'), api('/api/mails'), api('/api/articles')]);
+  S.state = state;
+  S.mails = mails;
+  S.articles = articles;
+  applyTheme(state.settings.themeMode);
+}
+
+// ---------------------------------------------------------------- live events
+let es = null;
+let refreshTimer = null;
+function connectEvents() {
+  es?.close();
+  es = new EventSource('/api/events');
+  es.onmessage = (e) => {
+    const ev = JSON.parse(e.data);
+    if (ev.type === 'article') {
+      S.live[ev.id] = ev;
+      const prose = document.querySelector(`[data-live-article="${ev.id}"]`);
+      if (prose) {
+        prose.innerHTML = renderMarkdown(ev.body || '_Thinking about the angle…_');
+        const t = document.querySelector(`[data-live-title="${ev.id}"]`);
+        if (t) t.textContent = ev.title;
+      }
+      return;
+    }
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => refresh(ev.what), 120);
+  };
+}
+async function refresh(what) {
+  try {
+    if (what === 'status' || what === 'settings' || what === 'accounts') S.state = await api('/api/state');
+    if (what === 'mails' || what === 'accounts') {
+      S.mails = await api('/api/mails');
+      const r = route();
+      if (r.name === 'mail' || S.ui.selected) {
+        const key = r.name === 'mail' ? r.arg : S.ui.selected;
+        if (key) S.mailCache[key] = await api(`/api/mails/${enc(key)}`).catch(() => null);
+      }
+    }
+    if (what === 'articles') {
+      S.articles = await api('/api/articles');
+      for (const a of S.articles) if (a.state !== 'writing') delete S.live[a.id];
+      const key = route().name === 'mail' ? route().arg : S.ui.selected;
+      if (key) S.mailCache[key] = await api(`/api/mails/${enc(key)}`).catch(() => S.mailCache[key]);
+    }
+    safeRender();
+  } catch { /* ignore */ }
+}
+
+// Don't redraw underneath someone who is typing; catch up when they leave the field.
+let pendingRender = false;
+function safeRender() {
+  const a = document.activeElement;
+  const typing = a && a.closest?.('.main') && a.matches('input:not([type=checkbox]):not([type=range]), textarea') && a.id !== 'q';
+  if (typing || (S.ui.editing && route().name === 'article')) { pendingRender = true; return; }
+  pendingRender = false;
+  render();
+}
+document.addEventListener('focusout', () => { if (pendingRender) setTimeout(safeRender, 0); });
+
+// ---------------------------------------------------------------- routing
+function route() {
+  const h = location.hash.replace(/^#\/?/, '');
+  const [name, ...rest] = h.split('/');
+  return { name: name || 'inbox', arg: rest.length ? decodeURIComponent(rest.join('/')) : null };
+}
+const go = (hash) => { location.hash = hash; };
+window.addEventListener('hashchange', () => render());
+
+// ---------------------------------------------------------------- rendering
+function render() {
+  const app = $('#app');
+  if (!S.auth.configured) { app.innerHTML = authScreen(true); return; }
+  if (!S.auth.loggedIn) { app.innerHTML = authScreen(false); return; }
+  if (!S.state) { app.innerHTML = '<div class="boot"><div class="logo big"></div></div>'; return; }
+
+  // Keep scroll positions and focus across re-renders.
+  const scrolls = {};
+  document.querySelectorAll('[data-scroll]').forEach((el) => { scrolls[el.dataset.scroll] = el.scrollTop; });
+  const active = document.activeElement;
+  const focusId = active?.id;
+  const sel = focusId && 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null;
+
+  const r = route();
+  const tab = r.name === 'mail' ? 'inbox' : r.name === 'article' ? 'articles' : r.name;
+  const navs = [['inbox', 'inbox', 'Inbox'], ['articles', 'spark', 'Articles'], ['accounts', 'at', 'Accounts'], ['settings', 'tune', 'Settings']];
+  const nav = (cls) => navs.map(([id, ic, label]) => `<button class="nav-item ${tab === id ? 'active' : ''}" data-go="#/${id}"><span class="ico">${icon(ic, 22)}</span>${label}</button>`).join('');
+
+  let page;
+  switch (r.name) {
+    case 'mail': page = `<div class="page" data-scroll="mail">${mailDetail(r.arg, true)}</div>`; break;
+    case 'articles': page = articlesPage(); break;
+    case 'article': page = articlePage(r.arg); break;
+    case 'accounts': page = accountsPage(); break;
+    case 'settings': page = settingsPage(); break;
+    default: page = inboxPage();
+  }
+  app.innerHTML = `<div class="shell">
+    <nav class="rail"><div class="logo" title="BreezeMail v${esc(S.state.version)}"></div>${nav()}</nav>
+    <main class="main">${page}</main>
+    <nav class="bottom-nav">${nav()}</nav>
+  </div>`;
+
+  document.querySelectorAll('[data-scroll]').forEach((el) => { if (scrolls[el.dataset.scroll] != null) el.scrollTop = scrolls[el.dataset.scroll]; });
+  if (focusId) {
+    const el = document.getElementById(focusId);
+    if (el) { el.focus(); if (sel) try { el.setSelectionRange(...sel); } catch { /* ignore */ } }
+  }
+}
+
+function emptyState(ic, title, msg, action = '') {
+  return `<div class="empty"><div class="bubble">${icon(ic, 38)}</div><h2>${esc(title)}</h2><p>${esc(msg)}</p>${action}</div>`;
+}
+
+// ---------- auth
+function authScreen(setup) {
+  return `<div class="auth"><form class="card stack" data-form="${setup ? 'setup' : 'login'}">
+    <div class="row"><div class="logo"></div><div><div class="brand-title" style="font-size:26px">BreezeMail</div><div class="muted small">${setup ? 'Welcome! Create a password to protect your server.' : 'Welcome back.'}</div></div></div>
+    <label class="field">Password<input class="input" type="password" name="password" autocomplete="${setup ? 'new-password' : 'current-password'}" required minlength="${setup ? 8 : 1}" autofocus></label>
+    ${setup ? '<label class="field">Confirm password<input class="input" type="password" name="confirm" autocomplete="new-password" required minlength="8"></label>' : ''}
+    <button class="btn btn-primary" type="submit">${setup ? 'Create password' : 'Log in'}</button>
+  </form></div>`;
+}
+
+// ---------- inbox
+function filteredMails() {
+  const { view, category, account, q } = S.ui;
+  const ql = q.trim().toLowerCase();
+  const base = S.mails.filter((m) => m.status === view && (!account || m.accountId === account) &&
+    (!ql || `${m.subject} ${m.fromName} ${m.fromEmail} ${m.preview}`.toLowerCase().includes(ql)));
+  const counts = {};
+  for (const m of base) counts[m.category] = (counts[m.category] || 0) + 1;
+  let list = base.filter((m) => !category || m.category === category);
+  if (S.ui.group) list = [...list].sort((a, b) => sender(a).localeCompare(sender(b)) || new Date(b.date) - new Date(a.date));
+  return { list, counts, total: base.length };
+}
+
+function inboxPage() {
+  const st = S.state.status;
+  const { list, counts, total } = filteredMails();
+  const views = [['fresh', 'New'], ['interested', 'Interested'], ['pickedUp', 'Picked up'], ['dismissed', 'Dismissed']];
+  const viewCount = (v) => S.mails.filter((m) => m.status === v).length;
+  const accounts = S.state.accounts;
+  let lastSender = null;
+  const cards = list.map((m) => {
+    let label = '';
+    if (S.ui.group && sender(m) !== lastSender) { lastSender = sender(m); label = `<div class="group-label">${esc(lastSender)}</div>`; }
+    return label + mailCard(m);
+  }).join('');
+
+  const listPane = `<div class="list-pane" data-scroll="list">
+    <div class="list-head">
+      <div class="row" style="margin-bottom:14px">
+        <div class="brand-title grow">BreezeMail</div>
+        <button class="icon-btn ${S.ui.group ? 'on' : ''}" data-action="toggle-group" title="${S.ui.group ? 'Sort by date' : 'Group by sender'}">${icon('people')}</button>
+        <button class="btn btn-primary" data-action="scan" ${st.scanning ? 'disabled' : ''}>${st.scanning ? '<span class="spinner"></span> Scanning' : icon('radar', 18) + ' Scan'}</button>
+      </div>
+      ${st.scanStatus ? `<div class="muted small" style="margin:-6px 0 10px">${esc(st.scanStatus)}</div>` : ''}
+      ${st.errors?.length && !st.scanning ? `<div class="small" style="color:var(--danger);margin:-6px 0 10px">${st.errors.map(esc).join('<br>')}</div>` : ''}
+      <div class="search">${icon('search', 18)}<input id="q" class="input" placeholder="Search sender, subject or content" value="${esc(S.ui.q)}" data-input="q"></div>
+      <div style="margin-top:12px" class="segmented">${views.map(([v, l]) => `<button class="${S.ui.view === v ? 'active' : ''}" data-view="${v}">${l} <span class="muted">${viewCount(v) || ''}</span></button>`).join('')}</div>
+      <div class="chips">
+        ${accounts.length > 1 ? `<select class="chip" data-change="account"><option value="">All accounts</option>${accounts.map((a) => `<option value="${esc(a.id)}" ${S.ui.account === a.id ? 'selected' : ''}>${esc(a.displayName || a.email)}</option>`).join('')}</select>` : ''}
+        <button class="chip ${!S.ui.category ? 'active' : ''}" data-cat="">All <span class="count">${total}</span></button>
+        ${S.state.categories.filter((c) => counts[c.id]).map((c) => `<button class="chip ${S.ui.category === c.id ? 'active' : ''}" data-cat="${c.id}"><span class="dot" style="background:${CAT_STYLE[c.id][0]}"></span>${esc(c.label)} <span class="count">${counts[c.id]}</span></button>`).join('')}
+      </div>
+    </div>
+    ${list.length ? `<div class="mail-list">${cards}</div>` : accounts.length
+      ? emptyState('inbox', S.ui.view === 'fresh' ? 'All caught up' : 'Nothing here yet', S.ui.view === 'fresh' ? 'Tap Scan to look for new emails. BreezeMail also scans in the background.' : 'Emails you act on will show up here.')
+      : emptyState('at', 'Welcome to BreezeMail', 'Add your email accounts and BreezeMail will sort your PR inbox by topic.', '<button class="btn btn-primary" data-go="#/accounts">Add an account</button>')}
+  </div>`;
+
+  const selected = S.ui.selected && S.mails.find((m) => m.key === S.ui.selected) ? S.ui.selected : null;
+  return `<div class="split">${listPane}<div class="detail-pane" data-scroll="detail">${selected ? mailDetail(selected, false) : emptyState('mail', 'Pick an email', 'Select an email to read it, grab the press kit or write it up.')}</div></div>`;
+}
+
+function mailCard(m) {
+  const busy = S.state.status.busy?.[m.key];
+  return `<button class="card mail-card ${m.seenOnServer ? '' : 'unread'} ${S.ui.selected === m.key ? 'selected' : ''}" data-open="${esc(m.key)}">
+    ${avatar(sender(m), domainOf(m.fromEmail))}
+    <div class="grow">
+      <div class="row"><span class="sender grow ellipsis">${esc(sender(m))}</span><span class="muted tiny">${friendlyDate(m.date)}</span></div>
+      <div class="subject clamp2">${esc(m.subject)}</div>
+      <div class="muted small clamp2" style="margin-top:3px">${esc(m.preview)}</div>
+      <div class="meta">${catChip(m.category)}
+        ${m.pressKitLinks.length ? `<span class="mini">${icon('zip', 14)} Press kit</span>` : ''}
+        ${m.attachmentNames.length ? `<span class="mini">${icon('clip', 14)} ${m.attachmentNames.length}</span>` : ''}
+        ${m.downloadedFiles.length ? `<span class="mini">${icon('done', 14)} ${m.downloadedFiles.length} saved</span>` : ''}
+        ${busy ? `<span class="mini"><span class="spinner"></span> ${esc(busy)}</span>` : ''}
+      </div>
+    </div>
+  </button>`;
+}
+
+function ensureMail(key) {
+  if (S.mailCache[key]) return S.mailCache[key];
+  api(`/api/mails/${enc(key)}`).then((m) => { S.mailCache[key] = m; render(); }).catch((e) => toast(e.message, true));
+  return null;
+}
+
+function mailDetail(key, standalone) {
+  const m = ensureMail(key);
+  if (!m) return '<div class="detail"><div class="progress"><div></div></div></div>';
+  const listItem = S.mails.find((x) => x.key === key) || m;
+  const busy = S.state.status.busy?.[key];
+  const art = S.articles.find((a) => a.mail_key === key);
+  const account = S.state.accounts.find((a) => a.id === m.accountId);
+  const images = (listItem.downloadedFiles || []).filter(isImage);
+  const others = (listItem.downloadedFiles || []).filter((f) => !isImage(f));
+  const fileUrl = (f, dl) => `/api/mails/${enc(key)}/files/${enc(f)}${dl ? '?download=1' : ''}`;
+
+  return `<div class="detail">
+    ${standalone ? `<button class="btn btn-text" data-go="#/inbox" style="margin-left:-10px">${icon('back', 18)} Inbox</button>` : ''}
+    <div class="row">
+      <select class="cat cat-select" title="Change topic" style="color:${(CAT_STYLE[listItem.category] || CAT_STYLE.other)[0]};background-color:${(CAT_STYLE[listItem.category] || CAT_STYLE.other)[0]}22" data-change="category" data-key="${esc(key)}">
+          ${S.state.categories.map((c) => `<option value="${c.id}" ${c.id === listItem.category ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
+        </select>
+      <span class="grow"></span>
+      ${listItem.seenOnServer ? `<span class="mini">${icon('read', 14)} Read in inbox</span>` : `<span class="mini">${icon('mail', 14)} Unread in inbox</span>`}
+    </div>
+    <h1>${esc(m.subject)}</h1>
+    <div class="row">
+      ${avatar(sender(m), domainOf(m.fromEmail), true)}
+      <div class="grow"><div style="font-weight:700">${esc(sender(m))}</div><div class="muted small ellipsis">${esc(m.fromEmail)}</div></div>
+      <div style="text-align:right"><div class="small">${longDate(m.date)}</div><div class="muted tiny">${esc(account?.displayName || account?.email || '')}</div></div>
+    </div>
+
+    <div class="actions">
+      <button class="btn btn-primary" data-action="pickup" data-key="${esc(key)}" ${busy ? 'disabled' : ''}>${icon('spark', 18)} ${art ? 'Rewrite article' : 'Pick up &amp; write'}</button>
+      <button class="btn btn-tonal" data-action="interested" data-key="${esc(key)}" ${busy ? 'disabled' : ''}>${icon('download', 18)} ${listItem.downloadFolder ? 'Download again' : "I'm interested"}</button>
+      ${listItem.status === 'dismissed'
+        ? `<button class="btn btn-ghost" data-action="status" data-status="fresh" data-key="${esc(key)}">${icon('unarchive', 18)} Restore</button>`
+        : `<button class="btn btn-ghost" data-action="status" data-status="dismissed" data-key="${esc(key)}" ${busy ? 'disabled' : ''}>${icon('archive', 18)} Dismiss</button>`}
+    </div>
+    ${busy ? `<div class="progress"><div></div></div><div class="muted small" style="margin-top:6px">${esc(busy)}</div>` : ''}
+
+    ${art ? `<a class="article-teaser" href="#/article/${enc(art.id)}"><div>${icon('spark', 24)}<div class="grow">
+        <div class="small" style="color:var(--brand);font-weight:700">${art.state === 'writing' ? 'Writing your article…' : art.state === 'failed' ? 'Article failed' : 'Your draft article'}</div>
+        <div style="font-weight:750" class="clamp2">${esc(S.live[art.id]?.title || art.title)}</div></div>
+        ${art.state === 'writing' ? '<span class="spinner"></span>' : '›'}</div></a>` : ''}
+
+    ${listItem.downloadFolder ? `<div class="card pad" style="margin:14px 0">
+      <div class="section-title">${icon('done')}<span class="grow">Saved on your server</span>
+        <a class="btn btn-tonal" href="/api/mails/${enc(key)}/zip" download>${icon('download', 18)} Download all (.zip)</a></div>
+      <div class="muted tiny" style="word-break:break-all">downloads/${esc(listItem.downloadFolder)}</div>
+      ${!listItem.downloadedFiles.length ? '<p class="small">No downloadable files were found. Links that need a browser are listed below and in <b>_email.txt</b>.</p>' : ''}
+      ${images.length ? `<div class="gallery">${images.map((f) => `<a href="${fileUrl(f)}" target="_blank" title="${esc(f)}"><img loading="lazy" src="${fileUrl(f)}" alt="${esc(f)}"></a>`).join('')}</div>` : ''}
+      ${others.length ? `<div style="margin-top:10px">${others.map((f) => `<div class="file-row">${icon(/\.zip$/i.test(f) ? 'zip' : 'clip', 18)}<span class="grow ellipsis">${esc(f)}</span><a class="btn btn-text" href="${fileUrl(f, true)}">${icon('download', 18)}</a></div>`).join('')}</div>` : ''}
+      ${listItem.manualLinks?.length ? `<div style="margin-top:12px"><div class="small" style="font-weight:700">Open these in a browser:</div>${listItem.manualLinks.map((l) => `<div class="file-row">${icon('link', 18)}<a class="grow ellipsis small" href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(l)}</a></div>`).join('')}</div>` : ''}
+    </div>` : ''}
+
+    ${(m.pressKitLinks.length || m.attachmentNames.length) && !listItem.downloadFolder ? `<div class="card pad" style="margin:14px 0">
+      <div class="section-title">${icon('zip')}Assets found in this email</div>
+      ${m.attachmentNames.map((a) => `<div class="file-row">${icon('clip', 18)}<span class="grow ellipsis">${esc(a)}</span></div>`).join('')}
+      ${m.pressKitLinks.map((l) => `<div class="file-row">${icon('link', 18)}<a class="grow ellipsis small" href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(l)}</a></div>`).join('')}
+    </div>` : ''}
+
+    <div class="card pad"><div class="body-text">${esc(m.bodyText)}</div></div>
+  </div>`;
+}
+
+// ---------- articles
+function articlesPage() {
+  const list = S.articles;
+  return `<div class="page" data-scroll="articles"><div class="page-inner">
+    <div class="page-title">Articles</div>
+    ${!list.length ? emptyState('spark', 'No articles yet', 'Open an email and tap "Pick up & write". BreezeMail marks it read and Claude drafts a post in your voice.')
+      : `<div class="stack">${list.map((a) => {
+        const live = S.live[a.id];
+        const preview = a.state === 'failed' ? a.error : markdownToPlain(live?.body || a.body).replace(/\s+/g, ' ');
+        return `<a class="card pad" href="#/article/${enc(a.id)}" style="color:inherit;display:flex;gap:14px;align-items:center">
+          <div class="grow">${a.category ? catChip(a.category) : ''}
+            <div style="font-weight:780;font-size:17px;margin-top:8px">${esc(live?.title || a.title)}</div>
+            <div class="small clamp2" style="margin-top:4px;color:${a.state === 'failed' ? 'var(--danger)' : 'var(--muted)'}">${esc(preview || '')}</div>
+            <div class="tiny muted" style="margin-top:6px">${esc(a.from_name || a.from_email || '')} · ${friendlyDate(a.created_at)}</div></div>
+          ${a.state === 'writing' ? '<span class="spinner"></span>' : '›'}</a>`;
+      }).join('')}</div>`}
+  </div></div>`;
+}
+
+function articlePage(id) {
+  const a = S.articles.find((x) => x.id === id);
+  if (!a) return `<div class="page">${emptyState('spark', 'Article not found', 'It may have been deleted.')}</div>`;
+  const live = S.live[a.id];
+  const title = live?.title || a.title;
+  const body = live?.body ?? a.body;
+  const writing = a.state === 'writing';
+  return `<div class="page" data-scroll="article"><div class="page-inner" style="max-width:760px">
+    <div class="row" style="margin-bottom:14px">
+      <button class="btn btn-text" data-go="#/articles" style="margin-left:-10px">${icon('back', 18)} Articles</button><span class="grow"></span>
+      ${!writing && !S.ui.editing ? `<button class="icon-btn" title="Edit" data-action="edit-article">${icon('edit')}</button>` : ''}
+      <button class="icon-btn" title="Copy as Markdown" data-action="copy-md" data-id="${esc(a.id)}">${icon('copy')}</button>
+      <button class="icon-btn" title="Copy as plain text" data-action="copy-txt" data-id="${esc(a.id)}">${icon('news')}</button>
+      ${!writing ? `<button class="icon-btn" title="Regenerate" data-action="regen" data-id="${esc(a.id)}">${icon('refresh')}</button>` : ''}
+      <button class="icon-btn" title="View source email" data-go="#/mail/${enc(a.mail_key)}">${icon('mail')}</button>
+      <button class="icon-btn" title="Delete" data-action="delete-article" data-id="${esc(a.id)}">${icon('trash')}</button>
+    </div>
+    ${writing ? '<div class="progress" style="margin-bottom:18px"><div></div></div>' : ''}
+    ${a.state === 'failed' ? `<div class="card pad" style="border-color:var(--danger);margin-bottom:16px"><div class="row"><span class="grow" style="color:var(--danger)">${esc(a.error || 'Something went wrong')}</span><button class="btn btn-tonal" data-action="regen" data-id="${esc(a.id)}">Retry</button></div></div>` : ''}
+    ${S.ui.editing ? `<form class="stack" data-form="article" data-id="${esc(a.id)}">
+        <label class="field">Headline<input class="input" name="title" value="${esc(title)}"></label>
+        <label class="field">Body (Markdown)<textarea class="input" name="body" rows="24">${esc(body)}</textarea></label>
+        <div class="row"><button class="btn btn-primary" type="submit">Save</button><button class="btn btn-ghost" type="button" data-action="cancel-edit">Cancel</button></div>
+      </form>`
+      : `<h1 class="article-head" data-live-title="${esc(a.id)}">${esc(title)}</h1>
+         <div class="small" style="color:var(--brand);font-weight:700;margin:10px 0 22px">By ${esc(S.state.settings.authorName)} · draft</div>
+         <div class="prose" data-live-article="${esc(a.id)}">${renderMarkdown(body || (writing ? '_Thinking about the angle…_' : ''))}</div>`}
+  </div></div>`;
+}
+
+// ---------- accounts
+function accountsPage() {
+  const accs = S.state.accounts;
+  return `<div class="page"><div class="page-inner">
+    <div class="row" style="margin-bottom:18px"><div class="page-title grow" style="margin:0">Email accounts</div>
+      <button class="btn btn-primary" data-action="add-account">${icon('plus', 18)} Add account</button></div>
+    ${!accs.length ? emptyState('at', 'Add your first inbox', 'BreezeMail connects over IMAP. It only reads your mail, and the one change it ever makes is marking an email as read when you act on it.')
+      : `<div class="stack">${accs.map((a) => {
+        const n = S.mails.filter((m) => m.accountId === a.id).length;
+        return `<div class="card pad row">${avatar(a.displayName || a.email, a.email)}
+          <div class="grow"><div style="font-weight:750">${esc(a.displayName || a.email)}</div>
+          <div class="muted small ellipsis">${esc(a.email)} · ${esc(a.imapHost)}:${a.imapPort} · ${n} emails</div></div>
+          <button class="icon-btn" title="Edit" data-action="edit-account" data-id="${esc(a.id)}">${icon('edit')}</button>
+          <button class="icon-btn" title="Remove" data-action="remove-account" data-id="${esc(a.id)}">${icon('trash')}</button></div>`;
+      }).join('')}</div>`}
+  </div></div>`;
+}
+
+function accountModal(a) {
+  modal(`<form data-form="account" class="stack" style="padding:24px">
+    <h2 style="font-size:21px">${a ? 'Edit account' : 'Add email account'}</h2>
+    <input type="hidden" name="id" value="${esc(a?.id || '')}">
+    <label class="field">Email address<input class="input" name="email" type="email" required value="${esc(a?.email || '')}" data-preset></label>
+    <label class="field">${a ? 'New password (leave blank to keep)' : 'Password / app password'}<input class="input" name="password" type="password" ${a ? '' : 'required'} autocomplete="off"></label>
+    <div id="preset-help" class="small card pad hidden" style="background:var(--primary-soft);border:0;box-shadow:none"></div>
+    <label class="field">Nickname (optional)<input class="input" name="displayName" value="${esc(a?.displayName || '')}"></label>
+    <details ${a ? 'open' : ''}><summary class="small" style="cursor:pointer;font-weight:700">Server settings <span class="muted" id="server-summary">${a ? esc(`${a.imapHost}:${a.imapPort}`) : 'auto-detect'}</span></summary>
+      <div class="stack" style="margin-top:12px">
+        <label class="field">IMAP server<input class="input" name="imapHost" value="${esc(a?.imapHost || '')}"></label>
+        <div class="row"><label class="field grow">Port<input class="input" name="imapPort" type="number" value="${a?.imapPort || 993}"></label>
+          <label class="row small" style="margin-top:20px"><span class="switch"><input type="checkbox" name="secure" ${a?.secure ?? true ? 'checked' : ''}><span></span></span>SSL/TLS</label></div>
+        <label class="field">Username<input class="input" name="username" value="${esc(a?.username || '')}" placeholder="Usually your email address"></label>
+        <label class="field">Folder to scan<input class="input" name="mailbox" value="${esc(a?.mailbox || 'INBOX')}"></label>
+      </div></details>
+    <div id="account-error" class="small" style="color:var(--danger)"></div>
+    <div class="row" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+      <button type="submit" class="btn btn-primary">Test &amp; save</button></div>
+  </form>`);
+}
+
+// ---------- settings
+const toggle = (name, checked) => `<span class="switch"><input type="checkbox" data-setting="${name}" ${checked ? 'checked' : ''}><span></span></span>`;
+function settingsPage() {
+  const s = S.state.settings;
+  return `<div class="page" data-scroll="settings"><div class="page-inner stack">
+    <div class="page-title" style="margin:0">Settings</div>
+
+    <div class="card pad"><div class="section-title">${icon('palette')}Appearance</div>
+      <div class="segmented">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button class="${s.themeMode === v ? 'active' : ''}" data-theme-mode="${v}">${l}</button>`).join('')}</div>
+      ${S.installPrompt ? `<div style="margin-top:14px"><button class="btn btn-tonal" data-action="install">${icon('install', 18)} Install BreezeMail as an app</button></div>` : '<p class="muted small" style="margin:14px 0 0">Tip: use your browser\'s “Install app” / “Add to Home screen” to get BreezeMail in its own window on Windows and Android.</p>'}
+    </div>
+
+    <div class="card pad stack"><div class="section-title" style="margin:0">${icon('radar')}Scanning</div>
+      <label class="field">Look back <b id="days-label">${s.daysToScan} days</b><input type="range" min="1" max="90" value="${s.daysToScan}" data-setting="daysToScan" data-range-label="days-label"></label>
+      <div class="row"><div class="grow"><div style="font-weight:650">Only unread emails</div><div class="muted small">Skip anything already read in your inbox</div></div>${toggle('unreadOnly', s.unreadOnly)}</div>
+      <div class="row"><div class="grow" style="font-weight:650">Max emails per account per scan</div>
+        <select class="input" style="width:auto" data-setting="maxPerAccount">${[50, 100, 150, 300, 500].map((n) => `<option ${n === s.maxPerAccount ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div class="row"><div class="grow" style="font-weight:650">Scan automatically</div>
+        <select class="input" style="width:auto" data-setting="scanIntervalMinutes">${[[0, 'Off'], [5, 'Every 5 min'], [15, 'Every 15 min'], [30, 'Every 30 min'], [60, 'Hourly']].map(([v, l]) => `<option value="${v}" ${v === s.scanIntervalMinutes ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <p class="muted small" style="margin:0">BreezeMail only ever marks emails as read in your real inbox. Nothing is moved, deleted or sent.</p>
+    </div>
+
+    <div class="card pad stack"><div class="section-title" style="margin:0">${icon('folder')}Downloads</div>
+      <div class="row"><div class="grow"><div style="font-weight:650">Also download a .zip to this device</div><div class="muted small">After “I'm interested”, your browser saves the press kit as a zip. Files are always kept on the server too.</div></div>${toggle('autoZipToDevice', s.autoZipToDevice)}</div>
+    </div>
+
+    <div class="card pad stack"><div class="section-title" style="margin:0">${icon('spark')}AI writer</div>
+      <p class="muted small" style="margin:0">When you pick up an email, Claude drafts a post in your voice. Add an Anthropic API key from console.anthropic.com. It's stored encrypted on your server.</p>
+      <form class="row" data-form="secret" data-secret="anthropicKey"><input class="input grow" type="password" name="value" autocomplete="off" placeholder="${s.hasAnthropicKey ? 'API key saved. Enter a new one to replace it' : 'Anthropic API key (sk-ant-…)'}"><button class="btn btn-tonal">Save</button></form>
+      <div class="row wrap"><label class="field grow">Your name<input class="input" value="${esc(s.authorName)}" data-setting="authorName"></label>
+        <label class="field grow">Site<input class="input" value="${esc(s.siteName)}" data-setting="siteName"></label></div>
+      <label class="field">Your site feed (to learn your writing style)<input class="input" value="${esc(s.styleFeedUrl)}" data-setting="styleFeedUrl"></label>
+      <div class="row wrap"><span class="grow small">${s.styleSamples.length ? `<b>${s.styleSamples.length}</b> of your posts loaded as style samples.` : 'No style samples yet.'}</span>
+        <button class="btn btn-tonal" data-action="fetch-style">${icon('download', 18)} Fetch my posts</button>
+        ${s.styleSamples.length ? '<button class="btn btn-text" data-action="view-style">View</button>' : ''}</div>
+      <label class="field">Extra style notes (optional)<textarea class="input" data-setting="styleNotes" placeholder="e.g. I always open with a one-line hook and sign off with “Stay nerdy!”">${esc(s.styleNotes)}</textarea></label>
+    </div>
+
+    <div class="card pad stack"><div class="section-title" style="margin:0">${icon('rocket')}Updates</div>
+      <div class="row"><div class="grow"><div style="font-weight:650">BreezeMail v${esc(S.state.version)}</div><div class="muted small">Releases from github.com/${esc(s.updateRepo)} · update mode: ${esc(s.updateMode)}</div></div>
+        <button class="btn btn-tonal" data-action="check-update">Check now</button></div>
+      <div class="row"><div class="grow" style="font-weight:650">Check for updates when I open BreezeMail</div>${toggle('autoCheckUpdates', s.autoCheckUpdates)}</div>
+      <label class="field">GitHub repo (owner/name)<input class="input" value="${esc(s.updateRepo)}" data-setting="updateRepo"></label>
+      <form class="row" data-form="secret" data-secret="githubToken"><input class="input grow" type="password" name="value" autocomplete="off" placeholder="${s.hasGithubToken ? 'GitHub token saved. Enter a new one to replace it' : 'GitHub token (only needed for a private repo)'}"><button class="btn btn-tonal">Save</button></form>
+      <p class="muted small" style="margin:0">Use a fine-grained token with read-only “Contents” access to just this repository.</p>
+    </div>
+
+    <div class="card pad stack"><div class="section-title" style="margin:0">${icon('lock')}Security</div>
+      <form class="row wrap" data-form="password"><input class="input grow" type="password" name="current" placeholder="Current password" autocomplete="current-password" required>
+        <input class="input grow" type="password" name="next" placeholder="New password (8+ characters)" autocomplete="new-password" minlength="8" required><button class="btn btn-tonal">Change</button></form>
+      <div><button class="btn btn-ghost" data-action="logout">${icon('logout', 18)} Log out</button></div>
+    </div>
+  </div></div>`;
+}
+
+// ---------------------------------------------------------------- modals
+function modal(html) {
+  $('#modal-root').innerHTML = `<div class="modal-backdrop" data-backdrop><div class="modal">${html}</div></div>`;
+}
+const closeModal = () => { $('#modal-root').innerHTML = ''; };
+
+async function checkUpdates(silent) {
+  try {
+    const r = await api('/api/update/check');
+    if (!r.latest) { if (!silent) toast("You're on the latest version of BreezeMail."); return; }
+    modal(`<div class="modal-hero">${icon('rocket', 30)}
+        <h2 style="margin-top:10px;font-size:22px">A new BreezeMail is here</h2>
+        <div style="opacity:.92;margin-top:4px">v${esc(r.current)} → v${esc(r.latest.version)} · ${r.changes.length} release${r.changes.length === 1 ? '' : 's'} since yours</div></div>
+      <div class="modal-body"><div style="font-weight:750;margin-bottom:10px">What's changed since v${esc(r.current)}</div>
+        ${r.changes.map((c) => `<div style="margin-bottom:16px"><div class="row"><span class="version-tag">v${esc(c.version)}</span><span class="muted tiny">${c.publishedAt ? new Date(c.publishedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</span></div>
+          <div class="notes">${renderMarkdown(c.notes || '_No notes for this release._')}</div></div>`).join('')}
+        <div id="update-progress"></div></div>
+      <div class="modal-foot"><button class="btn btn-ghost" data-action="close-modal">Update Later</button>
+        <button class="btn btn-primary" data-action="apply-update" data-version="${esc(r.latest.version)}" ${r.mode === 'none' ? 'title="Automatic updates are off on this install"' : ''}>${icon('download', 18)} Update Now</button></div>`);
+  } catch (e) {
+    if (!silent) toast(`Update check failed: ${e.message}`, true);
+  }
+}
+
+async function applyUpdate(version) {
+  const box = $('#update-progress');
+  box.innerHTML = '<div class="progress" style="margin-top:8px"><div></div></div><div class="muted small" style="margin-top:6px">Downloading and restarting…</div>';
+  document.querySelectorAll('.modal-foot button').forEach((b) => { b.disabled = true; });
+  try {
+    const r = await api('/api/update/apply', { method: 'POST', body: { version } });
+    box.querySelector('.small').textContent = r.message;
+    const started = Date.now();
+    const poll = async () => {
+      try {
+        const st = await fetch('/api/auth/status').then((x) => x.json());
+        if (st.version === version) { location.reload(); return; }
+      } catch { /* server restarting */ }
+      if (Date.now() - started < 5 * 60_000) setTimeout(poll, 2500);
+      else { box.innerHTML = '<div class="small" style="color:var(--danger)">The update is taking longer than expected. Check the server logs.</div>'; document.querySelectorAll('.modal-foot button').forEach((b) => { b.disabled = false; }); }
+    };
+    setTimeout(poll, 4000);
+  } catch (e) {
+    box.innerHTML = `<div class="small" style="color:var(--danger);margin-top:8px">${esc(e.message)}</div>`;
+    document.querySelectorAll('.modal-foot button').forEach((b) => { b.disabled = false; });
+  }
+}
+
+// ---------------------------------------------------------------- events
+const saveSetting = async (patch) => {
+  try { S.state.settings = await api('/api/settings', { method: 'PUT', body: patch }); } catch (e) { toast(e.message, true); }
+};
+
+function triggerDownload(url) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '';
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-go],[data-open],[data-view],[data-cat],[data-action],[data-theme-mode],[data-backdrop]');
+  if (!t) return;
+  if (t.matches('[data-backdrop]') && e.target !== t) return;
+  if (t.dataset.backdrop !== undefined) { closeModal(); return; }
+  if (t.dataset.go) { S.ui.editing = false; go(t.dataset.go); return; }
+  if (t.dataset.open) {
+    const key = t.dataset.open;
+    if (window.matchMedia('(max-width: 1100px)').matches) go(`#/mail/${enc(key)}`);
+    else { S.ui.selected = key; render(); }
+    return;
+  }
+  if (t.dataset.view) { S.ui.view = t.dataset.view; S.ui.category = null; render(); return; }
+  if (t.dataset.cat !== undefined) { S.ui.category = t.dataset.cat || null; render(); return; }
+  if (t.dataset.themeMode) { applyTheme(t.dataset.themeMode); await saveSetting({ themeMode: t.dataset.themeMode }); render(); return; }
+
+  const { key, id } = t.dataset;
+  switch (t.dataset.action) {
+    case 'scan': {
+      try {
+        const r = await api('/api/scan', { method: 'POST' });
+        if (r.errors?.length) toast(r.errors.join('\n'), true);
+        else toast(r.found ? `Found ${r.found} new email${r.found === 1 ? '' : 's'}.` : 'No new emails.');
+      } catch (err) { toast(err.message, true); }
+      break;
+    }
+    case 'toggle-group': S.ui.group = !S.ui.group; render(); break;
+    case 'interested': {
+      try {
+        const m = await api(`/api/mails/${enc(key)}/interested`, { method: 'POST' });
+        toast(`Marked as read · ${m.downloadedFiles.length} file${m.downloadedFiles.length === 1 ? '' : 's'} saved.`);
+        if (S.state.settings.autoZipToDevice) triggerDownload(`/api/mails/${enc(key)}/zip`);
+      } catch (err) { toast(err.message, true); }
+      break;
+    }
+    case 'pickup': {
+      toast('Picking up: marking as read and grabbing assets…');
+      try {
+        const r = await api(`/api/mails/${enc(key)}/pickup`, { method: 'POST' });
+        toast('Claude is writing your draft.');
+        go(`#/article/${enc(r.articleId)}`);
+      } catch (err) { toast(err.message, true); }
+      break;
+    }
+    case 'status': {
+      await api(`/api/mails/${enc(key)}/status`, { method: 'POST', body: { status: t.dataset.status } }).catch((err) => toast(err.message, true));
+      if (t.dataset.status === 'dismissed') toast('Dismissed. Find it under the Dismissed tab.');
+      break;
+    }
+    case 'edit-article': S.ui.editing = true; render(); break;
+    case 'cancel-edit': S.ui.editing = false; render(); break;
+    case 'copy-md':
+    case 'copy-txt': {
+      const a = S.articles.find((x) => x.id === id);
+      const body = S.live[id]?.body ?? a.body;
+      const text = t.dataset.action === 'copy-md' ? `# ${a.title}\n\n${body}` : `${a.title}\n\n${markdownToPlain(body)}`;
+      await navigator.clipboard.writeText(text).then(() => toast('Copied to clipboard'), () => toast('Copy failed: your browser blocked clipboard access', true));
+      break;
+    }
+    case 'regen':
+      await api(`/api/articles/${enc(id)}/regenerate`, { method: 'POST' }).then(() => toast('Rewriting…'), (err) => toast(err.message, true));
+      break;
+    case 'delete-article':
+      if (confirm('Delete this draft?')) { await api(`/api/articles/${enc(id)}`, { method: 'DELETE' }); go('#/articles'); }
+      break;
+    case 'add-account': accountModal(null); break;
+    case 'edit-account': accountModal(S.state.accounts.find((a) => a.id === id)); break;
+    case 'remove-account': {
+      const a = S.state.accounts.find((x) => x.id === id);
+      if (confirm(`Remove ${a.email}? Its cached emails are removed from BreezeMail. Nothing changes in the real inbox.`)) {
+        await api(`/api/accounts/${enc(id)}`, { method: 'DELETE' }).catch((err) => toast(err.message, true));
+      }
+      break;
+    }
+    case 'close-modal': closeModal(); break;
+    case 'fetch-style': {
+      t.disabled = true;
+      t.innerHTML = '<span class="spinner"></span> Fetching…';
+      try {
+        const r = await api('/api/style/fetch', { method: 'POST' });
+        toast(r.count ? `Loaded ${r.count} of your posts.` : `Couldn't find posts by ${S.state.settings.authorName} in that feed.`, !r.count);
+      } catch (err) { toast(err.message, true); }
+      render();
+      break;
+    }
+    case 'view-style':
+      modal(`<div class="modal-body"><h2 style="font-size:20px;margin-bottom:12px">Style samples</h2>${S.state.settings.styleSamples.map((p) => `<div class="card pad small" style="margin-bottom:10px;white-space:pre-wrap;max-height:220px;overflow:auto">${esc(p)}</div>`).join('')}</div><div class="modal-foot"><button class="btn btn-ghost" data-action="close-modal">Close</button></div>`);
+      break;
+    case 'check-update': checkUpdates(false); break;
+    case 'apply-update': applyUpdate(t.dataset.version); break;
+    case 'install': S.installPrompt?.prompt(); S.installPrompt = null; break;
+    case 'logout': await api('/api/auth/logout', { method: 'POST' }); location.reload(); break;
+  }
+});
+
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.dataset.input === 'q') { S.ui.q = t.value; render(); }
+  if (t.dataset.rangeLabel) $(`#${t.dataset.rangeLabel}`).textContent = `${t.value} days`;
+});
+
+document.addEventListener('change', async (e) => {
+  const t = e.target;
+  if (t.dataset.change === 'account') { S.ui.account = t.value; render(); return; }
+  if (t.dataset.change === 'category') {
+    await api(`/api/mails/${enc(t.dataset.key)}/category`, { method: 'POST', body: { category: t.value } }).catch((err) => toast(err.message, true));
+    return;
+  }
+  if (t.dataset.setting) {
+    const name = t.dataset.setting;
+    let value = t.type === 'checkbox' ? t.checked : t.value;
+    if (['daysToScan', 'maxPerAccount', 'scanIntervalMinutes'].includes(name)) value = Number(value);
+    await saveSetting({ [name]: value });
+  }
+});
+
+document.addEventListener('focusout', async (e) => {
+  const t = e.target;
+  if (t.matches?.('[data-preset]') && t.value.includes('@')) {
+    const form = t.closest('form');
+    const help = $('#preset-help');
+    try {
+      const p = await api(`/api/accounts/preset?email=${enc(t.value)}`);
+      if (p.help) { help.textContent = `${p.name}: ${p.help}`; help.classList.remove('hidden'); } else help.classList.add('hidden');
+      if (p.host && !form.imapHost.value) {
+        form.imapHost.value = p.host;
+        form.imapPort.value = p.port;
+        form.secure.checked = p.secure !== false;
+        $('#server-summary').textContent = `${p.host}:${p.port}`;
+      }
+      if (!form.username.value) form.username.value = /iCloud/.test(p.name || '') ? t.value.split('@')[0] : t.value;
+    } catch { /* ignore */ }
+  }
+});
+
+document.addEventListener('submit', async (e) => {
+  const f = e.target;
+  if (!f.dataset.form) return;
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(f));
+  const btn = f.querySelector('[type=submit],button:not([type])');
+  try {
+    switch (f.dataset.form) {
+      case 'setup':
+        if (data.password !== data.confirm) throw new Error("Passwords don't match.");
+        await api('/api/auth/setup', { method: 'POST', body: { password: data.password } });
+        await start();
+        break;
+      case 'login':
+        await api('/api/auth/login', { method: 'POST', body: { password: data.password } });
+        await start();
+        break;
+      case 'account': {
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Testing connection…'; }
+        $('#account-error').textContent = '';
+        await api('/api/accounts', { method: 'POST', body: { ...data, secure: f.secure.checked, imapPort: Number(data.imapPort) || 993 } });
+        closeModal();
+        toast('Account added. Scanning now…');
+        break;
+      }
+      case 'secret':
+        S.state.settings = await api('/api/secrets', { method: 'PUT', body: { [f.dataset.secret]: data.value } });
+        toast('Saved.');
+        render();
+        break;
+      case 'password':
+        await api('/api/password', { method: 'POST', body: data });
+        f.reset();
+        toast('Password changed. Other devices have been logged out.');
+        break;
+      case 'article':
+        await api(`/api/articles/${enc(f.dataset.id)}`, { method: 'PUT', body: data });
+        S.ui.editing = false;
+        break;
+    }
+  } catch (err) {
+    if (f.dataset.form === 'account') {
+      $('#account-error').textContent = err.message;
+      if (btn) { btn.disabled = false; btn.textContent = 'Test & save'; }
+    } else toast(err.message, true);
+  }
+});
+
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installPrompt = e; });
+
+// ---------------------------------------------------------------- start
+async function start() {
+  S.auth = await fetch('/api/auth/status').then((r) => r.json());
+  render();
+  if (!S.auth.loggedIn) return;
+  await loadAll();
+  connectEvents();
+  render();
+  if (S.state.settings.autoCheckUpdates) checkUpdates(true);
+  if (!S.state.accounts.length && route().name === 'inbox') go('#/accounts');
+}
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+start().catch((e) => toast(e.message, true));
