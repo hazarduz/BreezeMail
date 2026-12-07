@@ -1,10 +1,11 @@
 name: Build & Release
 
 # Every push runs the tests and builds the Docker image (amd64 + arm64, so it runs
-# on PCs, NAS boxes and Raspberry Pis). When the version in package.json has no
-# GitHub Release yet, the image is tagged :<version> and :latest and a Release is
-# published with that version's notes from CHANGELOG.md. BreezeMail's in-app
-# updater reads those Releases.
+# on PCs, NAS boxes and Raspberry Pis); other branches get :edge and :sha-<commit>
+# test images. On main, when the version in package.json has no GitHub Release
+# yet, the image is tagged :<version> and :latest and a Release is published with
+# that version's notes from CHANGELOG.md. BreezeMail's in-app updater reads those
+# Releases, so main is the release channel.
 on:
   push:
     branches: [main, 'claude/**']
@@ -43,7 +44,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -p "require('./package.json').version")
-          if gh api "repos/${{ github.repository }}/releases/tags/v$version" >/dev/null 2>&1; then
+          if [ "${{ github.ref }}" != "refs/heads/main" ]; then
+            should_release=false
+          elif gh api "repos/${{ github.repository }}/releases/tags/v$version" >/dev/null 2>&1; then
             should_release=false
           else
             should_release=true

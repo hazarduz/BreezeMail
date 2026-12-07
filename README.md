@@ -96,9 +96,9 @@ Useful environment variables:
 node scripts/bump-version.js 0.2.0 "Added something" "Fixed something else"
 ```
 
-Then commit and push. GitHub Actions runs the tests, builds the multi-arch image (`ghcr.io/hazarduz/breezemail:<version>` and `:latest`), and publishes a `v0.2.0` Release whose notes come from `CHANGELOG.md`. Running copies of BreezeMail will offer the update the next time they're opened.
+Then commit and push to `main`. GitHub Actions runs the tests, builds the multi-arch image (`ghcr.io/hazarduz/breezemail:<version>` and `:latest`), and publishes a `v0.2.0` Release whose notes come from `CHANGELOG.md`. Running copies of BreezeMail will offer the update the next time they're opened.
 
-Every push also publishes `:edge` and `:sha-<commit>` images for testing.
+Pushes to other branches only publish `:edge` and `:sha-<commit>` images for testing; releases and `:latest` come from `main` alone.
 
 ## Development
 
