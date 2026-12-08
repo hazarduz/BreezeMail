@@ -18,6 +18,8 @@ export const config = {
   updaterUrl: process.env.UPDATER_URL || 'http://updater:9090',
   defaultRepo: process.env.UPDATE_REPO || 'hazarduz/BreezeMail',
   initialPassword: process.env.BREEZEMAIL_PASSWORD || '',
+  initialEmail: process.env.BREEZEMAIL_EMAIL || '',
+  resetLogin: process.env.BREEZEMAIL_RESET_LOGIN === 'true',
   secretKey: process.env.BREEZEMAIL_SECRET || '',
   trustProxy: process.env.TRUST_PROXY === 'true',
 };

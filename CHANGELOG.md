@@ -3,6 +3,13 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.3.0] - 2026-12-08
+
+- Log in with an email address and password. The first time you open this version, enter your existing password plus the email you'd like to log in with from now on.
+- Change your login email or password in Settings → Security.
+- Forgotten your login? Set BREEZEMAIL_RESET_LOGIN=true and restart to create a new one (your accounts, emails and articles are kept).
+- Settings forms no longer squash up on phones.
+
 ## [0.2.0] - 2026-12-07
 
 - Free AI writing with Google Gemini: add a free key from Google AI Studio in Settings → AI writer. BreezeMail picks Google's newest free model automatically, or you can choose one.

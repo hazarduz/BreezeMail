@@ -32,7 +32,7 @@ docker compose up -d
 
 ### Then
 
-Open `http://<host>:8080` and choose a password. That's the first-run screen.
+Open `http://<host>:8080` and create your login: an email address and a password (8+ characters). This login is just for BreezeMail; it isn't the password of any inbox you'll scan.
 
 Your data (database, encrypted secrets, downloads) lives in the Docker volume `breezemail-data`. To get at downloaded press kits from the host instead, change `breezemail-data:/data` to a folder path such as `/srv/breezemail:/data` in **both** services.
 
@@ -55,6 +55,12 @@ Your data (database, encrypted secrets, downloads) lives in the Docker volume `b
 - **Android (Chrome):** menu → *Add to Home screen* / *Install app*.
 
 Browsers only allow installing from HTTPS or localhost. To use BreezeMail away from home or install it on your phone, put it behind HTTPS. Two good options are [Tailscale](https://tailscale.com) (`tailscale serve 8080`), or a reverse proxy such as Caddy or Nginx Proxy Manager. Behind a proxy, set `TRUST_PROXY=true` so login rate limiting sees real client IPs. Don't expose port 8080 directly to the internet.
+
+### Forgotten your login?
+
+Set `BREEZEMAIL_RESET_LOGIN=true` on the `breezemail` service (in Portainer: the stack's environment variables, or an `environment:` line), redeploy, and open BreezeMail. You'll see the first-run screen and can create a new login. Your accounts, emails, articles and keys are kept. **Then remove the variable and redeploy again**, otherwise every restart clears the login.
+
+You can change your login email and password at any time in **Settings → Security**.
 
 ## Updates
 
@@ -86,7 +92,8 @@ Useful environment variables:
 | --- | --- | --- |
 | `PORT` | `8080` | Port the web app listens on |
 | `DATA_DIR` | `./data` | Where the database, secrets and downloads are stored |
-| `BREEZEMAIL_PASSWORD` | *(unset)* | Skips the first-run password screen |
+| `BREEZEMAIL_EMAIL` / `BREEZEMAIL_PASSWORD` | *(unset)* | Creates the login on first run, skipping the setup screen |
+| `BREEZEMAIL_RESET_LOGIN` | `false` | Set to `true` and restart if you forget your login (see below) |
 | `BREEZEMAIL_SECRET` | *(generated)* | Encryption key for stored secrets; if unset, one is generated in `DATA_DIR/secret.key` |
 | `TRUST_PROXY` | `false` | Set to `true` behind a reverse proxy |
 | `UPDATE_MODE` | `none` | See [Updates](#updates) |

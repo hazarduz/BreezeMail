@@ -57,7 +57,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; }
   .rail { display: none; }
   .bottom-nav { display: flex; justify-content: space-around; background: var(--surface); border-top: 1px solid var(--border); padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); }
 }
-.logo { width: 44px; height: 44px; border-radius: 14px; background: url('/icons/icon-192.png') center/cover; box-shadow: 0 6px 18px rgb(46 155 255 / .35); }
+.logo { flex: none; width: 44px; height: 44px; border-radius: 14px; background: url('/icons/icon-192.png') center/cover; box-shadow: 0 6px 18px rgb(46 155 255 / .35); }
 .logo.big { width: 72px; height: 72px; border-radius: 22px; }
 .boot { height: 100vh; display: grid; place-items: center; }
 
@@ -191,3 +191,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
   background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%; background-size: 5px 5px; background-repeat: no-repeat; }
 .cat-select option { color: var(--text); background: var(--surface); }
+
+/* Forms with several inputs in a row: wrap onto separate lines on narrow screens instead of squashing. */
+form.row.wrap > .input.grow { flex: 1 1 200px; }
+form.row.wrap > .btn { flex: none; }

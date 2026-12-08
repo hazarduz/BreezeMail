@@ -19,7 +19,22 @@ app.use(express.json({ limit: '2mb' }));
 app.use(cookieParser());
 
 // ---------- auth ----------
-if (config.initialPassword && !getSetting('auth')) setSetting('auth', hashPassword(config.initialPassword));
+// A single owner logs in with an email address and password (both are for
+// BreezeMail itself, not for any of the inboxes it scans).
+const normEmail = (e) => String(e || '').trim().toLowerCase();
+const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 254;
+const loginEmail = () => getSetting('authEmail', '');
+
+if (config.resetLogin) {
+  // Forgotten login: wipe it so the first-run screen appears again. Mail, articles and keys are kept.
+  setSetting('auth', null);
+  setSetting('authEmail', null);
+  db.prepare('DELETE FROM sessions').run();
+  console.warn('[auth] BREEZEMAIL_RESET_LOGIN=true: login cleared. Create a new one in the browser, then remove this variable.');
+} else if (config.initialPassword && !getSetting('auth')) {
+  setSetting('auth', hashPassword(config.initialPassword));
+  if (validEmail(normEmail(config.initialEmail))) setSetting('authEmail', normEmail(config.initialEmail));
+}
 const SESSION_DAYS = 30;
 const loginAttempts = new Map();
 
@@ -36,13 +51,21 @@ function startSession(req, res) {
 }
 
 app.get('/api/auth/status', (req, res) => {
-  res.json({ configured: !!getSetting('auth'), loggedIn: sessionValid(req.cookies.bm_session), version: config.version });
+  res.json({
+    configured: !!getSetting('auth'),
+    hasEmail: !!loginEmail(), // false only for installs set up before email logins existed
+    loggedIn: sessionValid(req.cookies.bm_session),
+    version: config.version,
+  });
 });
 app.post('/api/auth/setup', (req, res) => {
   if (getSetting('auth')) return res.status(409).json({ error: 'Already set up.' });
+  const email = normEmail(req.body?.email);
   const pw = String(req.body?.password || '');
-  if (pw.length < 8) return res.status(400).json({ error: 'Use at least 8 characters.' });
+  if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  if (pw.length < 8) return res.status(400).json({ error: 'Use at least 8 characters for the password.' });
   setSetting('auth', hashPassword(pw));
+  setSetting('authEmail', email);
   startSession(req, res);
   res.json({ ok: true });
 });
@@ -50,12 +73,17 @@ app.post('/api/auth/login', (req, res) => {
   const ip = req.ip;
   const a = loginAttempts.get(ip) || { n: 0, until: 0 };
   if (a.until > Date.now()) return res.status(429).json({ error: 'Too many attempts. Wait a minute.' });
-  if (!verifyPassword(String(req.body?.password || ''), getSetting('auth'))) {
+  const email = normEmail(req.body?.email);
+  const stored = loginEmail();
+  const pwOk = verifyPassword(String(req.body?.password || ''), getSetting('auth'));
+  if (!stored && !validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  if (!pwOk || (stored && email !== stored)) {
     a.n++;
     if (a.n >= 5) { a.until = Date.now() + 60_000; a.n = 0; }
     loginAttempts.set(ip, a);
-    return res.status(401).json({ error: 'Wrong password.' });
+    return res.status(401).json({ error: 'Wrong email or password.' });
   }
+  if (!stored) setSetting('authEmail', email); // upgrading from a password-only login
   loginAttempts.delete(ip);
   startSession(req, res);
   res.json({ ok: true });
@@ -72,7 +100,7 @@ const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => re
 // ---------- state ----------
 function publicSettings() {
   const s = getSettings();
-  return { ...s, hasAnthropicKey: !!core.getSecret('anthropic'), hasGeminiKey: !!core.getSecret('gemini'), hasGithubToken: !!core.getSecret('github'), updateMode: config.updateMode };
+  return { ...s, hasAnthropicKey: !!core.getSecret('anthropic'), hasGeminiKey: !!core.getSecret('gemini'), hasGithubToken: !!core.getSecret('github'), loginEmail: loginEmail(), updateMode: config.updateMode };
 }
 app.get('/api/state', (req, res) => {
   res.json({
@@ -210,6 +238,13 @@ app.put('/api/secrets', wrap(async (req, res) => {
   if ('geminiKey' in b) core.setSecret('gemini', String(b.geminiKey || '').trim());
   res.json(publicSettings());
 }));
+app.post('/api/login-email', (req, res) => {
+  const email = normEmail(req.body?.email);
+  if (!verifyPassword(String(req.body?.current || ''), getSetting('auth'))) return res.status(401).json({ error: 'Current password is wrong.' });
+  if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  setSetting('authEmail', email);
+  res.json(publicSettings());
+});
 app.post('/api/password', (req, res) => {
   const { current, next } = req.body || {};
   if (!verifyPassword(String(current || ''), getSetting('auth'))) return res.status(401).json({ error: 'Current password is wrong.' });

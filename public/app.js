@@ -239,11 +239,17 @@ function emptyState(ic, title, msg, action = '') {
 
 // ---------- auth
 function authScreen(setup) {
+  const upgrading = !setup && S.auth.hasEmail === false;
+  const sub = setup ? 'Welcome! Create the login that protects your server.'
+    : upgrading ? 'BreezeMail now logs in with an email address. Enter your password and the email you\'d like to use from now on.'
+    : 'Welcome back.';
   return `<div class="auth"><form class="card stack" data-form="${setup ? 'setup' : 'login'}">
-    <div class="row"><div class="logo"></div><div><div class="brand-title" style="font-size:26px">BreezeMail</div><div class="muted small">${setup ? 'Welcome! Create a password to protect your server.' : 'Welcome back.'}</div></div></div>
-    <label class="field">Password<input class="input" type="password" name="password" autocomplete="${setup ? 'new-password' : 'current-password'}" required minlength="${setup ? 8 : 1}" autofocus></label>
-    ${setup ? '<label class="field">Confirm password<input class="input" type="password" name="confirm" autocomplete="new-password" required minlength="8"></label>' : ''}
-    <button class="btn btn-primary" type="submit">${setup ? 'Create password' : 'Log in'}</button>
+    <div class="row"><div class="logo"></div><div><div class="brand-title" style="font-size:26px">BreezeMail</div><div class="muted small">${sub}</div></div></div>
+    <label class="field">Email address<input class="input" type="email" name="email" autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false" required autofocus></label>
+    <label class="field">Password<input class="input" type="password" name="password" autocomplete="${setup ? 'new-password' : 'current-password'}" required minlength="${setup ? 8 : 1}"></label>
+    ${setup ? `<label class="field">Confirm password<input class="input" type="password" name="confirm" autocomplete="new-password" required minlength="8"></label>
+    <p class="muted small" style="margin:0">This is your BreezeMail login, not the password of an email account you'll scan. Use at least 8 characters.</p>` : ''}
+    <button class="btn btn-primary" type="submit">${setup ? 'Create login' : 'Log in'}</button>
   </form></div>`;
 }
 
@@ -527,6 +533,10 @@ function settingsPage() {
     </div>
 
     <div class="card pad stack"><div class="section-title" style="margin:0">${icon('lock')}Security</div>
+      <div><div style="font-weight:650">Login email</div><div class="muted small">${esc(s.loginEmail || 'Not set')}</div></div>
+      <form class="row wrap" data-form="login-email"><input class="input grow" type="email" name="email" placeholder="New login email" autocomplete="username" autocapitalize="off" required>
+        <input class="input grow" type="password" name="current" placeholder="Current password" autocomplete="current-password" required><button class="btn btn-tonal">Change</button></form>
+      <div style="font-weight:650">Password</div>
       <form class="row wrap" data-form="password"><input class="input grow" type="password" name="current" placeholder="Current password" autocomplete="current-password" required>
         <input class="input grow" type="password" name="next" placeholder="New password (8+ characters)" autocomplete="new-password" minlength="8" required><button class="btn btn-tonal">Change</button></form>
       <div><button class="btn btn-ghost" data-action="logout">${icon('logout', 18)} Log out</button></div>
@@ -757,11 +767,11 @@ document.addEventListener('submit', async (e) => {
     switch (f.dataset.form) {
       case 'setup':
         if (data.password !== data.confirm) throw new Error("Passwords don't match.");
-        await api('/api/auth/setup', { method: 'POST', body: { password: data.password } });
+        await api('/api/auth/setup', { method: 'POST', body: { email: data.email, password: data.password } });
         await start();
         break;
       case 'login':
-        await api('/api/auth/login', { method: 'POST', body: { password: data.password } });
+        await api('/api/auth/login', { method: 'POST', body: { email: data.email, password: data.password } });
         await start();
         break;
       case 'account': {
@@ -777,6 +787,11 @@ document.addEventListener('submit', async (e) => {
         S.state.settings = await api('/api/secrets', { method: 'PUT', body: { [f.dataset.secret]: data.value } }).finally(() => { if (btn) { btn.disabled = false; btn.textContent = 'Save'; } });
         if (f.dataset.secret === 'geminiKey') S.geminiModels = null;
         toast('Saved.');
+        render();
+        break;
+      case 'login-email':
+        S.state.settings = await api('/api/login-email', { method: 'POST', body: data });
+        toast('Login email changed.');
         render();
         break;
       case 'password':

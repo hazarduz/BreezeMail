@@ -18,7 +18,9 @@ services:
       TZ: ${TZ:-Europe/London}
       UPDATE_MODE: docker
       UPDATER_URL: http://breezemail-updater:9090
-      # BREEZEMAIL_PASSWORD: set to skip the first-run password screen
+      # BREEZEMAIL_EMAIL: you@example.com   # with BREEZEMAIL_PASSWORD, creates the login on first run
+      # BREEZEMAIL_PASSWORD: change-me
+      # BREEZEMAIL_RESET_LOGIN: "true"     # forgot your login? set, redeploy, create a new one, then remove
       # TRUST_PROXY: "true"     # when running behind a reverse proxy with HTTPS
 
   # Applies updates when you press "Update Now". Talks to Docker and only ever
