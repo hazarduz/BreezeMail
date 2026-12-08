@@ -282,8 +282,21 @@ app.get('/api/update/status', wrap(async (req, res) => res.json({ mode: config.u
 app.post('/api/update/apply', wrap(async (req, res) => res.json(await applyUpdate(String(req.body?.version || '')))));
 
 // ---------- static UI ----------
-app.use(express.static(path.join(config.root, 'public'), { index: 'index.html', maxAge: 0 }));
-app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(config.root, 'public', 'index.html')));
+// The page and service worker carry the version, so after an update browsers
+// (and the installed app) always load the new scripts and styles, never a mix.
+const publicDir = path.join(config.root, 'public');
+const v = encodeURIComponent(config.version);
+const indexHtml = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8')
+  .replace('href="/styles.css"', `href="/styles.css?v=${v}"`)
+  .replace('src="/app.js"', `src="/app.js?v=${v}"`);
+const swJs = fs.readFileSync(path.join(publicDir, 'sw.js'), 'utf8').replaceAll('__VERSION__', config.version);
+const sendIndex = (req, res) => res.set('Cache-Control', 'no-cache').type('html').send(indexHtml);
+app.get(['/', '/index.html'], sendIndex);
+app.get('/sw.js', (req, res) => res.set('Cache-Control', 'no-cache').type('js').send(swJs));
+const appJs = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8').replace("from './markdown.js'", `from './markdown.js?v=${v}'`);
+app.get('/app.js', (req, res) => res.set('Cache-Control', 'no-cache').type('js').send(appJs));
+app.use(express.static(publicDir, { index: false, maxAge: 0 }));
+app.get(/^\/(?!api\/).*/, sendIndex);
 
 // Left behind by the updater container that older versions used.
 fs.rmSync(path.join(config.dataDir, 'updater.token'), { force: true });

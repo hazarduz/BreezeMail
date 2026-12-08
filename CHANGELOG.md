@@ -3,6 +3,10 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.6.1] - 2026-12-08
+
+- After an update, browsers and the installed app now always load the new version's screens straight away, instead of possibly showing the previous version's files.
+
 ## [0.6.0] - 2026-12-08
 
 - One-click updates are back: "Update Now" downloads and installs the new version for you, then BreezeMail reloads. If the new version won't start, the previous one is restored automatically and you're told why. It needs the Docker socket line in your stack (see below); without it, Update Now shows how to redeploy instead.

@@ -1,7 +1,8 @@
 // Minimal service worker: makes BreezeMail installable and caches the app shell.
 // API calls always go to the network.
-const CACHE = 'breezemail-shell-v1';
-const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/markdown.js', '/manifest.webmanifest', '/icons/icon-192.png'];
+// __VERSION__ is filled in by the server, so every release gets a fresh cache.
+const CACHE = 'breezemail-shell-__VERSION__';
+const SHELL = ['/', '/markdown.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
