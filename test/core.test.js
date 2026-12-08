@@ -70,3 +70,12 @@ test('markdown renderer escapes HTML', () => {
   assert.match(html, /<strong>bold<\/strong>/);
   assert.match(html, /placeholder-note/);
 });
+
+test('explainImapError gives plain-English reasons', async () => {
+  const { explainImapError } = await import('../server/mail.js');
+  const at = { email: 'me@gmail.com', imapHost: 'imap.gmail.com', imapPort: 993 };
+  const auth = await explainImapError(Object.assign(new Error('Command failed'), { authenticationFailed: true, responseText: '[AUTHENTICATIONFAILED] Invalid credentials (Failure)' }), at);
+  assert.match(auth, /imap\.gmail\.com rejected the login\. The server said: “\[AUTHENTICATIONFAILED\] Invalid credentials \(Failure\)”\. Check the username and password/);
+  const nf = await explainImapError(Object.assign(new Error('getaddrinfo ENOTFOUND imap.nope.test'), { code: 'ENOTFOUND' }), { ...at, imapHost: 'imap.nope.test' });
+  assert.equal(nf, "Couldn't find a server called imap.nope.test.");
+});

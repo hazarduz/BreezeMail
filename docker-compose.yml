@@ -1,7 +1,7 @@
 # BreezeMail — self-hosted. Works as-is with `docker compose up -d` or as a
 # Portainer stack: no variables are required.
 # Then open http://<your-server>:8080 on your PC or phone and create your login.
-# To update: redeploy the stack with "Re-pull image" (or `docker compose pull && docker compose up -d`).
+# Updates: press "Update Now" in BreezeMail when it offers one.
 #
 # Optional variable (Portainer: stack → "Environment variables"; CLI: a .env file):
 #   TZ   your time zone, e.g. Europe/London
@@ -14,6 +14,8 @@ services:
       - "8080:8080"
     volumes:
       - breezemail-data:/data   # database + downloaded press kits (downloads/ folder)
+      # Lets "Update Now" install updates for you. Remove this line to update by redeploying instead.
+      - /var/run/docker.sock:/var/run/docker.sock
       # Folders BreezeMail may save press kit zips into (choose one in Settings → Downloads).
       # Remove the # to share them; host path on the left, path inside BreezeMail on the right.
       # - /mnt:/mnt

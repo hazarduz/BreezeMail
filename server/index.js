@@ -7,9 +7,9 @@ import { config } from './config.js';
 import { db, getSettings, saveSettings, getSetting, setSetting } from './db.js';
 import { hashPassword, verifyPassword, randomToken } from './crypto.js';
 import { CATEGORIES } from './classifier.js';
-import { PRESETS, presetFor, discover, testConnection } from './mail.js';
+import { PRESETS, presetFor, discover, testConnection, explainImapError } from './mail.js';
 import { IMAGE_EXT, sanitizeName } from './links.js';
-import { checkForUpdate, applyUpdate } from './updater.js';
+import { checkForUpdate, applyUpdate, collectUpdateHelpers } from './updater.js';
 import * as core from './core.js';
 import { listModels } from './gemini.js';
 import { browse, makeFolder, checkWritableFolder } from './folders.js';
@@ -129,7 +129,7 @@ app.get('/api/accounts/preset', wrap(async (req, res) => {
   const p = presetFor(email);
   if (p) return res.json({ name: p.name, host: p.host, port: p.port, secure: true, help: p.help });
   const d = await discover(email);
-  res.json(d ? { ...d, name: null, help: null } : {});
+  res.json(d || {});
 }));
 app.post('/api/accounts', wrap(async (req, res) => {
   const input = req.body || {};
@@ -141,7 +141,13 @@ app.post('/api/accounts', wrap(async (req, res) => {
   const existing = input.id ? core.getAccount(input.id) : null;
   const pw = input.password || (existing ? (await import('./crypto.js')).decrypt(existing.password_enc) : '');
   if (!pw) throw new Error('Enter the password (or app password).');
-  await testConnection(core.accountRowFor(input), pw);
+  try {
+    await testConnection(core.accountRowFor(input), pw);
+  } catch (e) {
+    const err = new Error(await explainImapError(e, { email: input.email, imapHost: input.imapHost, imapPort: input.imapPort || 993 }));
+    err.userFacing = true;
+    throw err;
+  }
   const saved = core.saveAccount(input, input.password || null);
   res.json(core.publicAccount(saved));
   if (core.listAccounts().length) core.scanAll().catch(() => {});
@@ -272,6 +278,7 @@ app.post('/api/style/fetch', wrap(async (req, res) => res.json({ count: await co
 app.get('/api/update/check', wrap(async (req, res) => {
   res.json(await checkForUpdate({ repo: getSettings().updateRepo, token: core.getSecret('github') }));
 }));
+app.get('/api/update/status', wrap(async (req, res) => res.json({ mode: config.updateMode, version: config.version, ...(await collectUpdateHelpers()) })));
 app.post('/api/update/apply', wrap(async (req, res) => res.json(await applyUpdate(String(req.body?.version || '')))));
 
 // ---------- static UI ----------
@@ -284,5 +291,9 @@ fs.rmSync(path.join(config.dataDir, 'updater.token'), { force: true });
 app.listen(config.port, () => {
   console.log(`BreezeMail v${config.version} on http://0.0.0.0:${config.port} (data: ${config.dataDir}, updates: ${config.updateMode})`);
   core.scheduleScans();
+  // Tidy up after one-click updates (the helper finishes after this container has started).
+  const tidy = () => collectUpdateHelpers().catch(() => {});
+  setTimeout(tidy, 5000);
+  setInterval(tidy, 60_000).unref();
   if (core.listAccounts().length) setTimeout(() => core.scanAll().catch(() => {}), 3000);
 });

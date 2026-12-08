@@ -9,7 +9,7 @@ A self-hosted inbox sorter for games press. Run it in Docker on a PC, NAS or Ras
 - **Read-only.** The only change BreezeMail ever makes to your real mailbox is setting the "read" flag on an email you chose. It never deletes, moves, replies or sends. Scanning uses peek fetches, so just looking doesn't mark anything read.
 - **Themes.** Light and dark modes, or follow the system setting.
 - **Your folders.** Pick a folder on the server (for example `/mnt/DRIVE`) with a Sonarr-style folder browser, and press kit zips are saved there too.
-- **Updates.** On launch BreezeMail checks GitHub Releases. If there's a newer version it shows the patch notes for every release since yours, with **Update Now** (which walks you through redeploying) and **Update Later**.
+- **Updates.** On launch BreezeMail checks GitHub Releases. If there's a newer version it shows the patch notes for every release since yours, with **Update Now** (one click, with automatic rollback if the new version won't start) and **Update Later**.
 
 ## Install
 
@@ -85,14 +85,18 @@ Zips are named after the date, sender and subject. They never overwrite an exist
 
 Every time you open BreezeMail it checks GitHub for a newer release. If there is one, it shows the patch notes for every release since your version, with **Update Later** and **Update Now**.
 
-**Update Now** shows how to redeploy. BreezeMail then reloads by itself once the new version is running:
+**Update Now** installs the update for you, as long as the stack shares the Docker socket with BreezeMail (the provided `docker-compose.yml` does):
 
-- **Portainer:** **Stacks** → your BreezeMail stack → **Editor** → **Update the stack**, with **Re-pull image and redeploy** turned on.
-- **Command line:** in the folder with `docker-compose.yml`, run `docker compose pull && docker compose up -d`.
+```yaml
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+```
 
-Your data lives in the `breezemail-data` volume, so redeploying keeps your accounts, emails and articles.
+When you press it, BreezeMail starts a short-lived helper container from its own image. The helper downloads the new image and recreates the `breezemail` container with the same ports, volumes, variables and Portainer labels. It waits for the new version to pass its health check, then removes itself. If the new version won't start, the previous one is put back and BreezeMail tells you why. Your data lives in the `breezemail-data` volume, so it's kept either way.
 
-If you run BreezeMail from a git checkout instead of Docker (see below), set `UPDATE_MODE=git` and **Update Now** installs the update itself: it checks out the new tag, runs `npm ci` and exits so your process manager (systemd, pm2) restarts it.
+Sharing the Docker socket gives BreezeMail control of Docker on that machine (the same access Portainer and Watchtower have), so keep BreezeMail behind its login and don't expose it to the internet without HTTPS. If you'd rather not, remove that line: **Update Now** then shows how to redeploy in Portainer (**Stacks** → your stack → **Editor** → **Update the stack** with **Re-pull image and redeploy**) or with `docker compose pull && docker compose up -d`.
+
+If you run BreezeMail from a git checkout instead of Docker (see below), set `UPDATE_MODE=git` and **Update Now** checks out the new tag, runs `npm ci` and exits so your process manager (systemd, pm2) restarts it.
 
 ## Running without Docker
 

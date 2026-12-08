@@ -459,7 +459,7 @@ function accountsPage() {
 }
 
 function accountModal(a) {
-  modal(`<form data-form="account" class="stack" style="padding:24px">
+  modal(`<form data-form="account" class="modal-form"><div class="modal-body stack">
     <h2 style="font-size:21px">${a ? 'Edit account' : 'Add email account'}</h2>
     <input type="hidden" name="id" value="${esc(a?.id || '')}">
     <label class="field">Email address<input class="input" name="email" type="email" required value="${esc(a?.email || '')}" data-preset></label>
@@ -474,9 +474,10 @@ function accountModal(a) {
         <label class="field">Username<input class="input" name="username" value="${esc(a?.username || '')}" placeholder="Usually your email address"></label>
         <label class="field">Folder to scan<input class="input" name="mailbox" value="${esc(a?.mailbox || 'INBOX')}"></label>
       </div></details>
-    <div id="account-error" class="small" style="color:var(--danger)"></div>
-    <div class="row" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
-      <button type="submit" class="btn btn-primary">Test &amp; save</button></div>
+    </div>
+    <div class="modal-foot account-foot"><div id="account-error" class="small" role="alert"></div>
+      <div class="row" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+      <button type="submit" class="btn btn-primary">Test &amp; save</button></div></div>
   </form>`);
 }
 
@@ -528,7 +529,7 @@ function settingsPage() {
     </div>
 
     <div class="card pad stack"><div class="section-title" style="margin:0">${icon('rocket')}Updates</div>
-      <div class="row"><div class="grow"><div style="font-weight:650">BreezeMail v${esc(S.state.version)}</div><div class="muted small">Releases from github.com/${esc(s.updateRepo)}</div></div>
+      <div class="row"><div class="grow"><div style="font-weight:650">BreezeMail v${esc(S.state.version)}</div><div class="muted small">Releases from github.com/${esc(s.updateRepo)} · ${s.updateMode === 'docker' ? 'one-click updates on' : s.updateMode === 'git' ? 'updates from git' : 'update by redeploying (add the Docker socket volume for one-click updates)'}</div></div>
         <button class="btn btn-tonal" data-action="check-update">Check now</button></div>
       <div class="row"><div class="grow" style="font-weight:650">Check for updates when I open BreezeMail</div>${toggle('autoCheckUpdates', s.autoCheckUpdates)}</div>
       <label class="field">GitHub repo (owner/name)<input class="input" value="${esc(s.updateRepo)}" data-setting="updateRepo"></label>
@@ -654,21 +655,48 @@ function showRedeploySteps(version) {
       <li>Turn on <b>Re-pull image and redeploy</b> and confirm.</li>
     </ol>
     <div class="muted small">Using the command line instead? In the folder with docker-compose.yml run <code>docker compose pull &amp;&amp; docker compose up -d</code></div>
+    <div class="muted small"><b>Want one-click updates?</b> Add <code>- /var/run/docker.sock:/var/run/docker.sock</code> under <code>volumes:</code> in your stack, then “Update Now” installs updates for you.</div>
     <div class="muted small"><span class="spinner"></span> Leave this open: BreezeMail reloads by itself once the new version is running. Your accounts, emails and articles are kept.</div>
   </div>`;
   document.querySelector('[data-action="apply-update"]')?.remove();
   waitForVersion(version, box, 30);
 }
 
+// Watches a one-click Docker update: reloads when the new version answers, or shows why it failed.
+function watchDockerUpdate(version, box) {
+  const started = Date.now();
+  const fail = (msg) => {
+    box.innerHTML = `<div class="small" style="color:var(--danger);margin-top:8px">${esc(msg)}</div>`;
+    document.querySelectorAll('.modal-foot button').forEach((b) => { b.disabled = false; });
+  };
+  const poll = async () => {
+    if (!document.body.contains(box)) return;
+    try {
+      const st = await fetch('/api/update/status', { credentials: 'same-origin' }).then((x) => (x.ok ? x.json() : null));
+      if (st?.version === version) { location.reload(); return; }
+      const last = st?.last;
+      if (last && last.ok === false && last.finishedAt && Date.parse(last.finishedAt) > started) { fail(last.message); return; }
+      if (last?.ok === true && st.version !== version && !st.running && Date.parse(last.finishedAt) > started) {
+        fail(`The update finished but BreezeMail is still on v${st.version}. ${last.message}`);
+        return;
+      }
+    } catch { /* restarting */ }
+    if (Date.now() - started < 15 * 60_000) setTimeout(poll, 3000);
+    else fail('The update is taking longer than expected. Check the BreezeMail container in Portainer.');
+  };
+  setTimeout(poll, 4000);
+}
+
 async function applyUpdate(version, mode) {
-  if (mode !== 'git') { showRedeploySteps(version); return; }
+  if (mode === 'manual') { showRedeploySteps(version); return; }
   const box = $('#update-progress');
   box.innerHTML = '<div class="progress" style="margin-top:8px"><div></div></div><div class="muted small" style="margin-top:6px">Downloading and restarting…</div>';
   document.querySelectorAll('.modal-foot button').forEach((b) => { b.disabled = true; });
   try {
     const r = await api('/api/update/apply', { method: 'POST', body: { version } });
     box.querySelector('.small').textContent = r.message;
-    waitForVersion(version, box, 5);
+    if (mode === 'docker') watchDockerUpdate(version, box);
+    else waitForVersion(version, box, 5);
   } catch (e) {
     box.innerHTML = `<div class="small" style="color:var(--danger);margin-top:8px">${esc(e.message)}</div>`;
     document.querySelectorAll('.modal-foot button').forEach((b) => { b.disabled = false; });
@@ -825,6 +853,7 @@ document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.dataset.input === 'q') { S.ui.q = t.value; render(); }
   if (t.dataset.rangeLabel) $(`#${t.dataset.rangeLabel}`).textContent = `${t.value} days`;
+  if (t.dataset.auto && (t.name === 'imapHost' || t.name === 'username')) delete t.dataset.auto; // typed by hand: keep it
 });
 
 document.addEventListener('change', async (e) => {
@@ -849,14 +878,18 @@ document.addEventListener('focusout', async (e) => {
     const help = $('#preset-help');
     try {
       const p = await api(`/api/accounts/preset?email=${enc(t.value)}`);
-      if (p.help) { help.textContent = `${p.name}: ${p.help}`; help.classList.remove('hidden'); } else help.classList.add('hidden');
-      if (p.host && !form.imapHost.value) {
+      if (p.help) { help.textContent = p.name ? `${p.name}: ${p.help}` : p.help; help.classList.remove('hidden'); } else help.classList.add('hidden');
+      if (p.host && (!form.imapHost.value || form.imapHost.dataset.auto === '1')) {
+        form.imapHost.dataset.auto = '1';
         form.imapHost.value = p.host;
         form.imapPort.value = p.port;
         form.secure.checked = p.secure !== false;
         $('#server-summary').textContent = `${p.host}:${p.port}`;
       }
-      if (!form.username.value) form.username.value = /iCloud/.test(p.name || '') ? t.value.split('@')[0] : t.value;
+      if (!form.username.value || form.username.dataset.auto === '1') {
+        form.username.value = /iCloud Mail$/.test(p.name || '') ? t.value.split('@')[0] : t.value;
+        form.username.dataset.auto = '1';
+      }
     } catch { /* ignore */ }
   }
 });

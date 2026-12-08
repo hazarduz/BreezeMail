@@ -3,6 +3,14 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.6.0] - 2026-12-08
+
+- One-click updates are back: "Update Now" downloads and installs the new version for you, then BreezeMail reloads. If the new version won't start, the previous one is restored automatically and you're told why. It needs the Docker socket line in your stack (see below); without it, Update Now shows how to redeploy instead.
+- To switch on one-click updates, add - /var/run/docker.sock:/var/run/docker.sock under volumes: in your stack and redeploy once. Future updates are then a single click.
+- Adding an email account on a custom domain now checks your domain's mail records to find the right server (Google Workspace, Microsoft 365, Zoho, Fastmail, IONOS, GoDaddy, Hostinger and more), instead of guessing imap.yourdomain.
+- Login errors now say what the mail server actually replied, and suggest the right server when your domain's mail is handled elsewhere.
+- Fixed the Add email account window cutting off its buttons on smaller screens; errors and buttons now always stay visible.
+
 ## [0.5.0] - 2026-12-08
 
 - Save press kit zips to a folder on your server: Settings → Downloads → Browse opens a Sonarr-style folder picker (with shortcuts, breadcrumbs and New folder). After "I'm interested", a zip is saved there too, and each email has a "Save .zip to folder" button.

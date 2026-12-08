@@ -208,3 +208,10 @@ form.row.wrap > .btn { flex: none; }
 .folder-row:hover, .folder-row:focus-visible { background: var(--surface-2, rgb(127 127 127 / .08)); }
 .folder-row svg { flex: none; color: var(--brand); }
 .folder-picker .small svg { vertical-align: -3px; color: var(--success, #22a06b); }
+
+/* Modals whose whole content is a form: scroll the fields, keep the buttons and errors in view. */
+.modal-form { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.modal-form > .modal-body { flex: 1; min-height: 0; }
+.account-foot { flex-direction: column; align-items: stretch; border-top: 1px solid var(--border); padding-top: 12px; }
+.account-foot #account-error { color: var(--danger); line-height: 1.45; }
+.account-foot #account-error:empty { display: none; }
