@@ -14,7 +14,7 @@ import * as core from './core.js';
 import { listModels } from './gemini.js';
 import { PROVIDERS, providerReady, listProviderModels } from './writer.js';
 import { pullOllamaModel } from './openai-compat.js';
-import { testWordPress, listCategories, normaliseSiteUrl } from './wordpress.js';
+import { testWordPress, listCategories, normaliseSiteUrl, discoverSite } from './wordpress.js';
 import { browse, makeFolder, checkWritableFolder } from './folders.js';
 
 const app = express();
@@ -314,6 +314,7 @@ app.post('/api/ai/ollama/pull', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 // ---------- WordPress ----------
+let wpPending = ''; // site being connected, between "Connect" and "Approve"
 // Saves the site, username and application password together, after checking they work.
 app.put('/api/wordpress', wrap(async (req, res) => {
   const b = req.body || {};
@@ -329,10 +330,37 @@ app.put('/api/wordpress', wrap(async (req, res) => {
   if (!url || !user || !password) throw new Error('Enter your site address, WordPress username and an application password.');
   const who = await testWordPress({ url, user, password });
   saveSettings({ wpUrl: url, wpUser: user });
+  wpPending = '';
   core.setSecret('wordpress', password);
   core.bus.emit('event', { type: 'changed', what: 'settings' });
   res.json({ settings: publicSettings(), ...who });
 }));
+// Step 1 of connecting: find the site's "approve this app" page.
+app.post('/api/wordpress/discover', wrap(async (req, res) => {
+  const origin = String(req.body?.origin || '');
+  const returnUrl = /^https:\/\/[^/]+$/.test(origin) ? `${origin}/api/wordpress/callback` : '';
+  const d = await discoverSite(req.body?.url, { returnUrl });
+  wpPending = d.site;
+  res.json(d);
+}));
+// Where WordPress sends you back after "Approve" (only when BreezeMail is on https).
+app.get('/api/wordpress/callback', async (req, res) => {
+  const back = (q) => res.redirect(`/?${new URLSearchParams(q)}#/settings`);
+  const { site_url: siteUrl, user_login: user, password } = req.query;
+  if (!password) return back({ wpError: "BreezeMail wasn't approved, so it isn't connected." });
+  try {
+    const url = normaliseSiteUrl(siteUrl || wpPending);
+    if (!wpPending || normaliseSiteUrl(wpPending) !== url) throw new Error('That approval was for a different site. Start again from Settings → WordPress.');
+    const who = await testWordPress({ url, user, password });
+    saveSettings({ wpUrl: url, wpUser: String(user) });
+    core.setSecret('wordpress', String(password));
+    wpPending = '';
+    core.bus.emit('event', { type: 'changed', what: 'settings' });
+    back({ wpOk: who.name });
+  } catch (e) {
+    back({ wpError: core.friendly(e) });
+  }
+});
 app.get('/api/wordpress/test', wrap(async (req, res) => res.json(await testWordPress(core.wpConn()))));
 app.get('/api/wordpress/categories', wrap(async (req, res) => res.json({ categories: await listCategories(core.wpConn()) })));
 app.get('/api/articles/:id/wordpress-images', (req, res) => res.json(core.articleImages(req.params.id)));

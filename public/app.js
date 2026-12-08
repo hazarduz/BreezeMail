@@ -662,21 +662,29 @@ const WP_STATUSES = [['draft', 'Draft (you publish it yourself)'], ['pending', '
 function wordpressSettings(s) {
   const connected = s.wpUrl && s.wpUser && s.hasWpPassword;
   if (!connected) {
-    return `<div class="card pad stack"><div class="section-title" style="margin:0">${icon('send')}WordPress</div>
+    const pend = S.wpPending;
+    const head = `<div class="card pad stack"><div class="section-title" style="margin:0">${icon('send')}WordPress</div>`;
+    if (!pend) {
+      return `${head}
       <p class="muted small" style="margin:0">Connect your site and finished articles get a <b>Send to WordPress</b> button, which creates the post (as a draft by default) with a press kit image as its featured image.</p>
-      <form class="stack" data-form="wordpress">
-        <label class="field">Site address<input class="input" name="url" value="${esc(s.wpUrl || '')}" placeholder="https://www.controllernerds.co.uk" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
-        <label class="field">WordPress username<input class="input" name="user" value="${esc(s.wpUser || '')}" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
-        <label class="field">Application password<input class="input" name="password" type="password" autocomplete="off" placeholder="${s.hasWpPassword ? 'Saved. Enter a new one to replace it' : 'xxxx xxxx xxxx xxxx xxxx xxxx'}" ${s.hasWpPassword ? '' : 'required'}></label>
-        <div><button class="btn btn-primary">Connect</button></div>
-      </form>
-      <details class="small"><summary style="cursor:pointer;font-weight:700">How do I get an application password?</summary>
-        <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.6">
-          <li>Log in to your WordPress dashboard and open <b>Users → Profile</b>.</li>
-          <li>Scroll to <b>Application Passwords</b>, type “BreezeMail” as the name and press <b>Add New Application Password</b>.</li>
-          <li>Copy the password it shows (spaces are fine) and paste it above. It isn't your normal password, and you can revoke it there any time.</li>
-        </ol>
-        <p class="muted" style="margin:8px 0 0">No Application Passwords section? Your site needs HTTPS, and a security plugin may have hidden it.</p></details>
+      <form class="row wrap" data-form="wp-discover"><input class="input grow" name="url" value="${esc(s.wpUrl || '')}" placeholder="https://www.controllernerds.co.uk" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-label="Site address"><button class="btn btn-primary">Connect</button></form>
+      <p class="muted small" style="margin:0">You'll be asked to log in to WordPress the way you normally do (Google sign-in is fine) and approve BreezeMail. No password to make up.</p>
+      <div><button class="btn btn-text" data-action="wp-manual" style="margin-left:-10px">I already have an application password</button></div>
+    </div>`;
+    }
+    return `${head}
+      <div class="small">Connecting to <b>${esc(pend.name || pend.site.replace(/^https?:\/\//, ''))}</b> <button class="btn btn-text" data-action="wp-cancel">Change</button></div>
+      ${pend.authUrl ? `<div class="wp-step"><span class="wp-num">1</span><div class="grow stack" style="gap:8px">
+        <div><b>Approve BreezeMail on your site.</b> Log in as usual (e.g. with Google), then press <b>Yes, I approve of this connection</b>.</div>
+        <div><a class="btn btn-primary" href="${esc(pend.authUrl)}" target="_blank" rel="noopener">${icon('open', 18)} Open WordPress</a></div></div></div>` : ''}
+      <div class="wp-step"><span class="wp-num">${pend.authUrl ? 2 : 1}</span><div class="grow stack" style="gap:8px">
+        <div>${pend.returnsAutomatically ? "You'll be brought back here automatically. If you aren't, paste the password WordPress shows you:" : pend.authUrl ? '<b>Paste the password WordPress shows you</b> after approving (it looks like <code>abcd EFGH 1234 ijkl MNOP 6789</code>).' : '<b>Enter your application password.</b>'}</div>
+        <form class="stack" data-form="wordpress" style="gap:8px">
+          <input type="hidden" name="url" value="${esc(pend.site)}">
+          <label class="field">Email you sign in with (or WordPress username)<input class="input" name="user" value="${esc(s.wpUser || pend.user || '')}" placeholder="you@gmail.com" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+          <label class="field">Password from WordPress<input class="input" name="password" type="password" autocomplete="off" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" required></label>
+          <div><button class="btn btn-primary">Finish connecting</button></div>
+        </form></div></div>
     </div>`;
   }
   loadWpCategories();
@@ -977,6 +985,14 @@ document.addEventListener('click', async (e) => {
     }
     case 'wp-send': openSendToWordPress(id); break;
     case 'wp-cats-reload': loadWpCategories(true); break;
+    case 'wp-cancel': S.wpPending = null; render(); break;
+    case 'wp-manual': {
+      const url = $('form[data-form="wp-discover"] [name=url]')?.value.trim();
+      if (!url) { toast('Enter your site address first.', true); break; }
+      S.wpPending = { site: /^https?:\/\//.test(url) ? url : `https://${url}`, authUrl: '', user: S.state.settings.loginEmail || '' };
+      render();
+      break;
+    }
     case 'wp-test':
       try { const r = await api('/api/wordpress/test'); toast(`Connected as ${r.name}.${r.canPublish ? '' : ' This user can only submit posts for review.'}`); } catch (err) { toast(err.message, true); }
       break;
@@ -1194,11 +1210,21 @@ document.addEventListener('submit', async (e) => {
         render();
         break;
       }
+      case 'wp-discover': {
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Finding your site…'; }
+        const d = await api('/api/wordpress/discover', { method: 'POST', body: { url: data.url, origin: location.origin } }).finally(() => { if (btn) { btn.disabled = false; btn.textContent = 'Connect'; } });
+        S.wpPending = { ...d, user: S.state.settings.loginEmail || '' };
+        render();
+        // Open the approval page straight away (allowed: this follows the button press).
+        window.open(d.authUrl, '_blank', 'noopener');
+        break;
+      }
       case 'wordpress': {
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Checking…'; }
         const r = await api('/api/wordpress', { method: 'PUT', body: data }).finally(() => { if (btn) { btn.disabled = false; btn.textContent = 'Connect'; } });
         S.state.settings = r.settings;
         S.wpCats = null;
+        S.wpPending = null;
         toast(`Connected to WordPress as ${r.name}.`);
         render();
         break;
@@ -1263,6 +1289,13 @@ async function start() {
   await loadAll();
   connectEvents();
   render();
+  // Back from WordPress's "approve BreezeMail" page.
+  const q = new URLSearchParams(location.search);
+  if (q.has('wpOk') || q.has('wpError')) {
+    if (q.has('wpOk')) toast(`Connected to WordPress as ${q.get('wpOk')}.`);
+    else toast(q.get('wpError'), true);
+    history.replaceState(null, '', `/${location.hash}`);
+  }
   if (S.state.settings.autoCheckUpdates) checkUpdates(true);
   if (!S.state.accounts.length && route().name === 'inbox') go('#/accounts');
 }

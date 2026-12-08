@@ -51,7 +51,7 @@ async function explain(res, site) {
   const msg = (j?.message || '').replace(/<[^>]+>/g, '');
   const code = j?.code || '';
   if (res.status === 401 || code === 'rest_not_logged_in' || code === 'incorrect_password' || code === 'invalid_username') {
-    return new WordPressError(`WordPress didn't accept the username or application password.${msg ? ` (${msg})` : ''} Use your WordPress username (not your email, unless you sign in with it) and an Application Password from Users → Profile, not your normal password.`, 401);
+    return new WordPressError(`WordPress didn't accept that email/username and app password.${msg ? ` (${msg})` : ''} Use the email address of the account you sign in with (e.g. your Google account) and the password WordPress showed after you approved BreezeMail.`, 401);
   }
   if (res.status === 403 || code.startsWith('rest_cannot')) {
     return new WordPressError(`Your WordPress user isn't allowed to do that.${msg ? ` (${msg})` : ''} It needs to be an Author, Editor or Administrator.`, 403);
@@ -95,12 +95,45 @@ async function call(conn, route, init = {}) {
   return res.json();
 }
 
+/**
+ * Looks a site up and returns WordPress's "Authorize Application" page, where you
+ * log in however you normally do (Google sign-in included) and approve BreezeMail.
+ * WordPress then creates an application password for it, so you never need to
+ * know a username or make a password yourself.
+ */
+export async function discoverSite(url, { returnUrl = '' } = {}) {
+  const site = normaliseSiteUrl(url);
+  if (!site) throw new WordPressError('Enter your site address.');
+  let index = null;
+  for (const u of [`${site}/wp-json/`, `${site}/?rest_route=/`]) {
+    try {
+      const res = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(20_000) });
+      if (res.ok && /json/.test(res.headers.get('content-type') || '')) { index = await res.json(); break; }
+    } catch (e) {
+      if (u.includes('wp-json')) continue;
+      throw new WordPressError(`Couldn't reach ${site} (${e.cause?.code || e.message}).`);
+    }
+  }
+  if (!index) throw new WordPressError(`Couldn't find WordPress on ${site}. Check the address, and that no plugin or firewall blocks WordPress's REST API.`);
+  const authUrl = index.authentication?.['application-passwords']?.endpoints?.authorization;
+  if (!authUrl) {
+    throw new WordPressError(`${index.name || site} has WordPress's app connections (Application Passwords) switched off. They need the site to use HTTPS, and some security plugins (e.g. Wordfence, iThemes/Solid Security) have a setting that disables them. Turn that setting off and try again.`);
+  }
+  const q = new URLSearchParams({ app_name: 'BreezeMail', app_id: 'f4b0e0a2-7d0c-4c43-9a2e-b2ee3d6c1a55' });
+  // WordPress only sends you back automatically to an https:// address.
+  if (/^https:\/\//.test(returnUrl)) {
+    q.set('success_url', returnUrl);
+    q.set('reject_url', returnUrl);
+  }
+  return { site: normaliseSiteUrl(index.home || index.url || site), name: decodeEntities(index.name || ''), authUrl: `${authUrl}?${q}`, returnsAutomatically: q.has('success_url') };
+}
+
 /** Checks the login works and the user can write posts. Returns { name, site }. */
 export async function testWordPress(conn) {
   const me = await call(conn, '/users/me?context=edit');
   const caps = me.capabilities || {};
   if (!caps.edit_posts) throw new WordPressError(`${me.name || conn.user} can't write posts on this site. Use an Author, Editor or Administrator account.`);
-  return { name: me.name || me.username || conn.user, canPublish: !!caps.publish_posts, site: normaliseSiteUrl(conn.url) };
+  return { name: me.name || me.username || conn.user, username: me.username || '', canPublish: !!caps.publish_posts, site: normaliseSiteUrl(conn.url) };
 }
 
 /** Post categories: [{ id, name }] */

@@ -4,7 +4,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { normaliseSiteUrl, testWordPress, listCategories, sendPost, articleHtml, pickFeaturedImage } from '../server/wordpress.js';
+import { normaliseSiteUrl, discoverSite, testWordPress, listCategories, sendPost, articleHtml, pickFeaturedImage } from '../server/wordpress.js';
 
 // A pretend WordPress. `plain` sites only answer ?rest_route= (plain permalinks).
 const calls = [];
@@ -14,8 +14,12 @@ let server;
 let port;
 const GOOD = `Basic ${Buffer.from('martin:abcdabcdabcdabcdabcdabcd').toString('base64')}`;
 
-function wp(req, res, route, body) {
+function wp(req, res, route, body, site) {
   const json = (status, j) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
+  if (route === '/' || route === '') {
+    const home = `http://127.0.0.1:${port}/${site}`;
+    return json(200, { name: 'Controller Nerds', home, authentication: site === 'noapp' ? {} : { 'application-passwords': { endpoints: { authorization: `${home}/wp-admin/authorize-application.php` } } } });
+  }
   if (route === '/wp/v2/types/post') return json(200, { slug: 'post' });
   if (req.headers.authorization !== GOOD) return json(401, { code: 'incorrect_password', message: 'The provided password is an invalid application password.' });
   calls.push({ method: req.method, route, type: req.headers['content-type'], disp: req.headers['content-disposition'], size: body.length });
@@ -45,8 +49,9 @@ before(async () => {
     req.on('end', () => {
       const body = Buffer.concat(chunks);
       const u = new URL(req.url, 'http://x');
-      if (u.pathname.startsWith('/pretty/wp-json/')) return wp(req, res, u.pathname.replace('/pretty/wp-json', ''), body);
-      if (u.pathname === '/plain/' && u.searchParams.get('rest_route')) return wp(req, res, u.searchParams.get('rest_route'), body);
+      let m;
+      if ((m = u.pathname.match(/^\/(pretty|noapp)\/wp-json(\/.*)$/))) return wp(req, res, m[2], body, m[1]);
+      if (u.pathname === '/plain/' && u.searchParams.get('rest_route')) return wp(req, res, u.searchParams.get('rest_route'), body, 'plain');
       res.writeHead(404, { 'Content-Type': 'text/html' });
       res.end('<html>Not found</html>');
     });
@@ -70,8 +75,22 @@ test('connects with pretty and plain permalinks; lists categories', async () => 
   assert.deepEqual((await listCategories(conn('plain'))).map((c) => c.name), ['News & Previews', 'Reviews']);
 });
 
+test('finds the "approve BreezeMail" page; only returns automatically to https', async () => {
+  const d = await discoverSite(`127.0.0.1:${port}/pretty`.replace(/^/, 'http://'), { returnUrl: 'https://breezemail.example.com/api/wordpress/callback' });
+  assert.equal(d.name, 'Controller Nerds');
+  const u = new URL(d.authUrl);
+  assert.equal(u.pathname, '/pretty/wp-admin/authorize-application.php');
+  assert.equal(u.searchParams.get('app_name'), 'BreezeMail');
+  assert.equal(u.searchParams.get('success_url'), 'https://breezemail.example.com/api/wordpress/callback');
+  assert.equal(d.returnsAutomatically, true);
+  const plain = await discoverSite(`http://127.0.0.1:${port}/plain`, { returnUrl: 'http://192.168.1.5:8080/api/wordpress/callback' });
+  assert.equal(new URL(plain.authUrl).searchParams.has('success_url'), false, 'WordPress refuses http return addresses');
+  assert.equal(plain.returnsAutomatically, false);
+  await assert.rejects(discoverSite(`http://127.0.0.1:${port}/noapp`), /switched off/);
+});
+
 test('a wrong application password gets a helpful message', async () => {
-  await assert.rejects(testWordPress({ ...conn('pretty'), password: 'nope' }), (e) => e.userFacing && /Application Password/.test(e.message));
+  await assert.rejects(testWordPress({ ...conn('pretty'), password: 'nope' }), (e) => e.userFacing && /app password/.test(e.message) && /Google/.test(e.message));
 });
 
 test('sends a draft with a featured image, then updates the same post', async () => {

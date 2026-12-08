@@ -252,3 +252,5 @@ form.row.wrap > .btn { flex: none; }
   .wp-sent > .grow { flex: 1 1 calc(100% - 40px); }
   .wp-sent > .btn { flex: 1 1 auto; justify-content: center; }
 }
+.wp-step { display: flex; gap: 12px; align-items: flex-start; }
+.wp-num { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; background: var(--primary-soft); color: var(--brand); }

@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.8.1] - 2026-12-08
+
+- Connecting WordPress now works with Google sign-in (or any login plugin): press Connect, log in to WordPress as you normally do, approve BreezeMail, and paste the password WordPress shows you. No WordPress username or password needed.
+- If you use BreezeMail over https://, WordPress sends you back and connects automatically.
+- Clear advice if your site has app connections switched off by a security plugin.
+
 ## [0.8.0] - 2026-12-08
 
 - Send articles straight to WordPress. Connect your site in Settings → WordPress with an Application Password, then press Send to WordPress on any finished article.

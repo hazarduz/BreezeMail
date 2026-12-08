@@ -63,11 +63,15 @@ Your data (database, encrypted secrets, downloads) lives in the Docker volume `b
 
 ### Sending articles to WordPress
 
-**Settings → WordPress** connects your site. You need:
+**Settings → WordPress** connects your site, and it works with Google sign-in (or any other login plugin):
 
-1. Your site address, e.g. `https://www.controllernerds.co.uk`.
-2. Your WordPress username.
-3. An **Application Password**: in your WordPress dashboard go to **Users → Profile → Application Passwords**, type "BreezeMail" and press **Add New Application Password**. It is not your normal password, and you can revoke it there at any time. (WordPress only offers these on HTTPS sites, and some security plugins hide them.)
+1. Enter your site address and press **Connect**. Your WordPress opens in a new tab.
+2. Log in the way you normally do (e.g. **Sign in with Google**) and press **Yes, I approve of this connection**.
+3. WordPress shows a password made just for BreezeMail. Paste it back into BreezeMail along with the email address you sign in with, and press **Finish connecting**. (If you reach BreezeMail over `https://`, WordPress sends you straight back and this step happens by itself.)
+
+Nothing is shared with Google, and you never need to know a WordPress username or password. You can see or revoke BreezeMail's access any time under **Users → Profile → Application Passwords** in WordPress.
+
+If BreezeMail says app connections are switched off on your site: they need the site to use HTTPS, and some security plugins (Wordfence, Solid Security/iThemes and similar) have a setting that disables "application passwords". Turn that off.
 
 Once connected, every finished article has a **Send to WordPress** button. It creates the post with your chosen status (a **draft** by default, so nothing goes live until you publish it), category, and a featured image picked from the press kit (BreezeMail suggests the key art; you can pick another or none). Bracketed notes such as *[Martin: add your first impressions here]* are highlighted so you spot them in the editor. Sent it already? The button becomes **Update on WordPress** and replaces that same post, and **Edit in WordPress** opens it in your dashboard.
 
