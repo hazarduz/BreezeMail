@@ -39,3 +39,12 @@ export function renderMarkdown(md = '') {
 export function markdownToPlain(md = '') {
   return md.replace(/^#+\s*/gm, '').replace(/\*\*|__/g, '').replace(/(^|\s)[*_]([^*_]+)[*_]/g, '$1$2').replace(/^\s*[-*]\s/gm, '• ').replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1 ($2)');
 }
+
+/** Post HTML for WordPress: "##" stays an h2, links open normally, "[Martin: …]" notes are highlighted. */
+export function markdownToPostHtml(md = '') {
+  return renderMarkdown(md)
+    .replace(/<span class="placeholder-note">([\s\S]*?)<\/span>/g, '<mark>$1</mark>')
+    .replace(/ target="_blank" rel="noopener noreferrer"/g, '')
+    // The app shows "##" one level smaller (its page title is the h1); on WordPress "##" is a normal h2.
+    .replace(/<(\/?)h([34])>/g, (_, slash, n) => `<${slash}h${n - 1}>`);
+}

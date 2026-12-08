@@ -3,7 +3,7 @@
 // your real password is never stored and the access can be revoked any time.
 import fs from 'node:fs';
 import path from 'node:path';
-import { renderMarkdown } from '../public/markdown.js';
+import { markdownToPostHtml } from '../public/markdown.js';
 
 export class WordPressError extends Error {
   userFacing = true;
@@ -115,17 +115,43 @@ export async function discoverSite(url, { returnUrl = '' } = {}) {
     }
   }
   if (!index) throw new WordPressError(`Couldn't find WordPress on ${site}. Check the address, and that no plugin or firewall blocks WordPress's REST API.`);
+  const name = decodeEntities(index.name || '') || site;
   const authUrl = index.authentication?.['application-passwords']?.endpoints?.authorization;
-  if (!authUrl) {
-    throw new WordPressError(`${index.name || site} has WordPress's app connections (Application Passwords) switched off. They need the site to use HTTPS, and some security plugins (e.g. Wordfence, iThemes/Solid Security) have a setting that disables them. Turn that setting off and try again.`);
-  }
+  const fallbackAuthUrl = `${normaliseSiteUrl(index.home || index.url || site)}/wp-admin/authorize-application.php`;
   const q = new URLSearchParams({ app_name: 'BreezeMail', app_id: 'f4b0e0a2-7d0c-4c43-9a2e-b2ee3d6c1a55' });
-  // WordPress only sends you back automatically to an https:// address.
   if (/^https:\/\//.test(returnUrl)) {
     q.set('success_url', returnUrl);
     q.set('reject_url', returnUrl);
   }
+  if (!authUrl) {
+    return { site: normaliseSiteUrl(index.home || index.url || site), name, disabled: true, fixes: whyAppPasswordsOff(index), authUrl: `${fallbackAuthUrl}?${q}`, returnsAutomatically: q.has('success_url') };
+  }
   return { site: normaliseSiteUrl(index.home || index.url || site), name: decodeEntities(index.name || ''), authUrl: `${authUrl}?${q}`, returnsAutomatically: q.has('success_url') };
+}
+
+/**
+ * WordPress hides its app-connection details when Application Passwords are off.
+ * Its public API lists the plugins that add API routes, so name the likely culprit
+ * and the exact setting to change.
+ */
+export function whyAppPasswordsOff(index) {
+  const ns = (index.namespaces || []).join(' ');
+  const fixes = [];
+  if (/^http:\/\//.test(index.home || index.url || '')) {
+    fixes.push({ title: "WordPress doesn't think your site uses HTTPS", steps: 'In WordPress go to Settings → General and make sure both "WordPress Address" and "Site Address" start with https://. If your site is behind Cloudflare, set SSL/TLS to "Full" rather than "Flexible".' });
+  }
+  if (/wordfence/i.test(ns)) {
+    fixes.push({ title: 'Wordfence', steps: 'In WordPress go to Wordfence → Login Security → Settings, untick "Disable WordPress application passwords" and press Save.' });
+  }
+  if (/ithemes-security|solid-security/i.test(ns)) {
+    fixes.push({ title: 'Solid Security (iThemes)', steps: 'In WordPress go to Security → Settings → Advanced → WordPress Tweaks and allow Application Passwords (or REST API access for logged-in users), then save.' });
+  }
+  if (/aios|all-in-one-wp-security/i.test(ns)) {
+    fixes.push({ title: 'All-In-One Security', steps: 'In WordPress go to WP Security → Miscellaneous (or Firewall) and turn off the option that disables application passwords / restricts the REST API.' });
+  }
+  if (/sucuri/i.test(ns)) fixes.push({ title: 'Sucuri', steps: 'Check Sucuri Security → Settings → Hardening for an option that disables application passwords.' });
+  fixes.push({ title: fixes.length ? 'Still not working?' : 'A plugin or your host has switched them off', steps: 'Look in your security, login or "disable features" plugins for a setting mentioning "application passwords" and turn it off. Some hosts switch them off too; their support can turn them back on. Then press Check again.' });
+  return fixes;
 }
 
 /** Checks the login works and the user can write posts. Returns { name, site }. */
@@ -150,13 +176,7 @@ export async function listCategories(conn) {
 const decodeEntities = (s) => String(s).replace(/&amp;/g, '&').replace(/&#0?39;|&#8217;/g, '’').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 
 /** The draft's Markdown as WordPress post HTML, with "[Martin: add…]" notes highlighted so they're hard to miss. */
-export function articleHtml(body) {
-  return renderMarkdown(body || '')
-    .replace(/<span class="placeholder-note">([\s\S]*?)<\/span>/g, '<mark>$1</mark>')
-    .replace(/ target="_blank" rel="noopener noreferrer"/g, '')
-    // The app shows "##" one level smaller (its page title is the h1); on WordPress "##" is a normal h2.
-    .replace(/<(\/?)h([34])>/g, (_, slash, n) => `<${slash}h${n - 1}>`);
-}
+export const articleHtml = (body) => markdownToPostHtml(body || '');
 
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 export const UPLOADABLE = Object.keys(MIME);

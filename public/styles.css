@@ -254,3 +254,4 @@ form.row.wrap > .btn { flex: none; }
 }
 .wp-step { display: flex; gap: 12px; align-items: flex-start; }
 .wp-num { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; background: var(--primary-soft); color: var(--brand); }
+.wp-blocked { border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border)); background: color-mix(in srgb, var(--danger) 6%, var(--surface)); border-radius: 14px; padding: 14px; }

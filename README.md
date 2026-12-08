@@ -71,7 +71,9 @@ Your data (database, encrypted secrets, downloads) lives in the Docker volume `b
 
 Nothing is shared with Google, and you never need to know a WordPress username or password. You can see or revoke BreezeMail's access any time under **Users → Profile → Application Passwords** in WordPress.
 
-If BreezeMail says app connections are switched off on your site: they need the site to use HTTPS, and some security plugins (Wordfence, Solid Security/iThemes and similar) have a setting that disables "application passwords". Turn that off.
+If BreezeMail says app connections are switched off on your site, it lists the plugin and setting responsible where it can tell. The usual one is **Wordfence → Login Security → Settings → "Disable WordPress application passwords"**: untick it and save, then press **Check again**. Other causes: WordPress not knowing the site is HTTPS (Settings → General, both addresses should start with `https://`; behind Cloudflare use SSL mode "Full"), or a host or another security plugin turning them off.
+
+Can't change that setting? **Copy for WordPress** on any article copies it with its formatting (headings, bold, links, lists), ready to paste into a new post.
 
 Once connected, every finished article has a **Send to WordPress** button. It creates the post with your chosen status (a **draft** by default, so nothing goes live until you publish it), category, and a featured image picked from the press kit (BreezeMail suggests the key art; you can pick another or none). Bracketed notes such as *[Martin: add your first impressions here]* are highlighted so you spot them in the editor. Sent it already? The button becomes **Update on WordPress** and replaces that same post, and **Edit in WordPress** opens it in your dashboard.
 

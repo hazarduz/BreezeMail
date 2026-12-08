@@ -18,7 +18,7 @@ function wp(req, res, route, body, site) {
   const json = (status, j) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
   if (route === '/' || route === '') {
     const home = `http://127.0.0.1:${port}/${site}`;
-    return json(200, { name: 'Controller Nerds', home, authentication: site === 'noapp' ? {} : { 'application-passwords': { endpoints: { authorization: `${home}/wp-admin/authorize-application.php` } } } });
+    return json(200, { name: 'Controller Nerds', home, namespaces: ['wp/v2', ...(site === 'noapp' ? ['wordfence/v1'] : [])], authentication: site === 'noapp' ? {} : { 'application-passwords': { endpoints: { authorization: `${home}/wp-admin/authorize-application.php` } } } });
   }
   if (route === '/wp/v2/types/post') return json(200, { slug: 'post' });
   if (req.headers.authorization !== GOOD) return json(401, { code: 'incorrect_password', message: 'The provided password is an invalid application password.' });
@@ -86,7 +86,11 @@ test('finds the "approve BreezeMail" page; only returns automatically to https',
   const plain = await discoverSite(`http://127.0.0.1:${port}/plain`, { returnUrl: 'http://192.168.1.5:8080/api/wordpress/callback' });
   assert.equal(new URL(plain.authUrl).searchParams.has('success_url'), false, 'WordPress refuses http return addresses');
   assert.equal(plain.returnsAutomatically, false);
-  await assert.rejects(discoverSite(`http://127.0.0.1:${port}/noapp`), /switched off/);
+  const off = await discoverSite(`http://127.0.0.1:${port}/noapp`);
+  assert.equal(off.disabled, true);
+  assert.deepEqual(off.fixes.map((f) => f.title), ["WordPress doesn't think your site uses HTTPS", 'Wordfence', 'Still not working?']);
+  assert.match(off.fixes[1].steps, /Disable WordPress application passwords/);
+  assert.match(off.authUrl, /\/noapp\/wp-admin\/authorize-application\.php\?app_name=BreezeMail/);
 });
 
 test('a wrong application password gets a helpful message', async () => {

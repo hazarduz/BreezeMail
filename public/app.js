@@ -1,4 +1,4 @@
-import { renderMarkdown, markdownToPlain } from './markdown.js';
+import { renderMarkdown, markdownToPlain, markdownToPostHtml } from './markdown.js';
 
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -442,6 +442,7 @@ function articlePage(id) {
       ${!writing && !S.ui.editing ? `<button class="icon-btn" title="Edit" data-action="edit-article">${icon('edit')}</button>` : ''}
       <button class="icon-btn" title="Copy as Markdown" data-action="copy-md" data-id="${esc(a.id)}">${icon('copy')}</button>
       <button class="icon-btn" title="Copy as plain text" data-action="copy-txt" data-id="${esc(a.id)}">${icon('news')}</button>
+      ${a.state === 'ready' ? `<button class="icon-btn" title="Copy for WordPress (keeps formatting)" data-action="copy-wp" data-id="${esc(a.id)}">${icon('send')}</button>` : ''}
       ${!writing ? `<button class="icon-btn" title="Regenerate" data-action="regen" data-id="${esc(a.id)}">${icon('refresh')}</button>` : ''}
       ${a.state === 'ready' && S.state.settings.wpUrl && S.state.settings.hasWpPassword && !S.ui.editing ? `<button class="btn btn-primary wp-btn" data-action="wp-send" data-id="${esc(a.id)}">${icon('send', 18)} ${a.wp_id ? 'Update on WordPress' : 'Send to WordPress'}</button>` : ''}
       <button class="icon-btn" title="View source email" data-go="#/mail/${enc(a.mail_key)}">${icon('mail')}</button>
@@ -670,6 +671,18 @@ function wordpressSettings(s) {
       <form class="row wrap" data-form="wp-discover"><input class="input grow" name="url" value="${esc(s.wpUrl || '')}" placeholder="https://www.controllernerds.co.uk" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-label="Site address"><button class="btn btn-primary">Connect</button></form>
       <p class="muted small" style="margin:0">You'll be asked to log in to WordPress the way you normally do (Google sign-in is fine) and approve BreezeMail. No password to make up.</p>
       <div><button class="btn btn-text" data-action="wp-manual" style="margin-left:-10px">I already have an application password</button></div>
+    </div>`;
+    }
+    if (pend.disabled) {
+      return `${head}
+      <div class="small">Connecting to <b>${esc(pend.name || pend.site.replace(/^https?:\/\//, ''))}</b> <button class="btn btn-text" data-action="wp-cancel">Change</button></div>
+      <div class="wp-blocked stack" style="gap:10px">
+        <div><b>${esc(pend.name || 'Your site')} has app connections switched off.</b> <span class="muted">WordPress calls them “Application Passwords”. BreezeMail needs them to post for you, so one setting needs changing on your site:</span></div>
+        ${pend.fixes.map((f) => `<div><div style="font-weight:650">${esc(f.title)}</div><div class="small muted">${esc(f.steps)}</div></div>`).join('')}
+        <div class="row wrap"><button class="btn btn-primary" data-action="wp-recheck">${icon('refresh', 18)} Check again</button>
+          <a class="btn btn-ghost" href="${esc(pend.authUrl)}" target="_blank" rel="noopener">Try opening WordPress anyway</a></div>
+      </div>
+      <p class="muted small" style="margin:0">Meanwhile, <b>Copy for WordPress</b> on any article copies it with its formatting, ready to paste into a new post.</p>
     </div>`;
     }
     return `${head}
@@ -986,6 +999,27 @@ document.addEventListener('click', async (e) => {
     case 'wp-send': openSendToWordPress(id); break;
     case 'wp-cats-reload': loadWpCategories(true); break;
     case 'wp-cancel': S.wpPending = null; render(); break;
+    case 'wp-recheck': {
+      t.disabled = true;
+      t.innerHTML = '<span class="spinner"></span> Checking…';
+      try {
+        const d = await api('/api/wordpress/discover', { method: 'POST', body: { url: S.wpPending.entered || S.wpPending.site, origin: location.origin } });
+        S.wpPending = { ...d, entered: S.wpPending.entered, user: S.wpPending.user };
+        if (d.disabled) toast("Still switched off. Check the setting was saved (and clear any caching plugin's cache).", true);
+        else { toast('App connections are on now. Approve BreezeMail in the tab that opened.'); window.open(d.authUrl, '_blank', 'noopener'); }
+      } catch (err) { toast(err.message, true); }
+      render();
+      break;
+    }
+    case 'copy-wp': {
+      const a = S.articles.find((x) => x.id === id);
+      const html = markdownToPostHtml(a.body);
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([markdownToPlain(a.body)], { type: 'text/plain' }) })]);
+        toast('Article copied with its formatting. In WordPress, add a new post, paste it into the body, then add the headline as the title.');
+      } catch { toast('Copy failed: your browser blocked clipboard access', true); }
+      break;
+    }
     case 'wp-manual': {
       const url = $('form[data-form="wp-discover"] [name=url]')?.value.trim();
       if (!url) { toast('Enter your site address first.', true); break; }
@@ -1213,10 +1247,10 @@ document.addEventListener('submit', async (e) => {
       case 'wp-discover': {
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Finding your site…'; }
         const d = await api('/api/wordpress/discover', { method: 'POST', body: { url: data.url, origin: location.origin } }).finally(() => { if (btn) { btn.disabled = false; btn.textContent = 'Connect'; } });
-        S.wpPending = { ...d, user: S.state.settings.loginEmail || '' };
+        S.wpPending = { ...d, entered: data.url, user: S.state.settings.loginEmail || '' };
         render();
         // Open the approval page straight away (allowed: this follows the button press).
-        window.open(d.authUrl, '_blank', 'noopener');
+        if (!d.disabled) window.open(d.authUrl, '_blank', 'noopener');
         break;
       }
       case 'wordpress': {
