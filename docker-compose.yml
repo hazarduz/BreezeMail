@@ -14,8 +14,14 @@ services:
       - "8080:8080"
     volumes:
       - breezemail-data:/data   # database + downloaded press kits (downloads/ folder)
+      # Folders BreezeMail may save press kit zips into (choose one in Settings → Downloads).
+      # Remove the # to share them; host path on the left, path inside BreezeMail on the right.
+      # - /mnt:/mnt
+      # - /opt:/opt
     environment:
       TZ: ${TZ:-Europe/London}
+      # PUID: "1000"   # the user/group BreezeMail writes files as; match the owner of your
+      # PGID: "1000"   # drive's folders (run `id` on the server to see yours)
       # BREEZEMAIL_EMAIL: you@example.com   # with BREEZEMAIL_PASSWORD, creates the login on first run
       # BREEZEMAIL_PASSWORD: change-me
       # BREEZEMAIL_RESET_LOGIN: "true"     # forgot your login? set, redeploy, create a new one, then remove

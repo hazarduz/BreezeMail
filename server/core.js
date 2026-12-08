@@ -1,4 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from './config.js';
+import { saveZip } from './folders.js';
 import { EventEmitter } from 'node:events';
 import { db, getSettings, getSetting, setSetting, rowToMail } from './db.js';
 import { decrypt, encrypt } from './crypto.js';
@@ -151,10 +155,30 @@ export async function markInterested(key) {
     setBusy(key, 'Downloading press kit…');
     const r = await downloadAssets(mail, parsed, { onProgress: (s) => setBusy(key, s) });
     updateMail(key, { download_folder: r.folder, downloaded_files: JSON.stringify(r.files), manual_links: JSON.stringify(r.manual) });
-    return getMail(key);
+    const result = getMail(key);
+    if (getSettings().serverZipFolder && r.files.length) {
+      setBusy(key, 'Saving zip to your folder…');
+      try {
+        result.savedZip = await saveZipToServer(key);
+      } catch (e) {
+        result.savedZipError = e.message; // the downloads still worked, so don't fail the whole action
+      }
+    }
+    return result;
   } finally {
     setBusy(key, null);
   }
+}
+
+/** Saves the mail's downloaded files as a zip in the folder chosen in Settings → Downloads. */
+export async function saveZipToServer(key) {
+  const mail = getMail(key);
+  const folder = getSettings().serverZipFolder;
+  if (!folder) throw new Error('Choose a folder in Settings → Downloads first.');
+  if (!mail?.downloadFolder) throw new Error('Nothing has been downloaded for this email yet.');
+  const source = path.join(config.downloadsDir, mail.downloadFolder);
+  if (!source.startsWith(config.downloadsDir + path.sep) || !fs.existsSync(source)) throw new Error("This email's downloads are missing.");
+  return saveZip(source, folder, mail.downloadFolder);
 }
 
 export function requireWriter() {
@@ -168,10 +192,14 @@ export async function pickUp(key) {
   requireWriter();
   let mail = getMail(key);
   if (!mail) throw new Error('Email not found.');
-  if (!mail.downloadFolder) mail = await markInterested(key);
+  let zip = {};
+  if (!mail.downloadFolder) {
+    const r = await markInterested(key);
+    zip = { savedZip: r.savedZip, savedZipError: r.savedZipError };
+  }
   updateMail(key, { status: 'pickedUp' });
   const art = startArticle(key);
-  return { mail: getMail(key), articleId: art };
+  return { mail: getMail(key), articleId: art, ...zip };
 }
 
 // ---------- articles ----------

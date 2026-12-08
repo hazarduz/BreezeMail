@@ -8,6 +8,7 @@ A self-hosted inbox sorter for games press. Run it in Docker on a PC, NAS or Ras
 - **Pick up & write.** Marks the email as read, then AI drafts a post in your voice (free with Google Gemini, or Claude if you have an Anthropic API key), learned from your own posts on Controller Nerds. You can edit it, copy it as Markdown or plain text, or regenerate it.
 - **Read-only.** The only change BreezeMail ever makes to your real mailbox is setting the "read" flag on an email you chose. It never deletes, moves, replies or sends. Scanning uses peek fetches, so just looking doesn't mark anything read.
 - **Themes.** Light and dark modes, or follow the system setting.
+- **Your folders.** Pick a folder on the server (for example `/mnt/DRIVE`) with a Sonarr-style folder browser, and press kit zips are saved there too.
 - **Updates.** On launch BreezeMail checks GitHub Releases. If there's a newer version it shows the patch notes for every release since yours, with **Update Now** (which walks you through redeploying) and **Update Later**.
 
 ## Install
@@ -62,6 +63,24 @@ Set `BREEZEMAIL_RESET_LOGIN=true` on the `breezemail` service (in Portainer: the
 
 You can change your login email and password at any time in **Settings → Security**.
 
+## Saving press kit zips to a folder on your server
+
+In **Settings → Downloads → Save a .zip to a folder on the server**, press **Browse** to pick a folder, much like Sonarr or Radarr. After **I'm interested**, BreezeMail saves a zip of the press kit there, and each email also gets a **Save .zip to folder** button.
+
+BreezeMail runs in a container, so it only sees folders you share with it:
+
+1. Add the folders as volumes on the `breezemail` service. To use `/mnt/DRIVE` or `/opt/FILES`:
+   ```yaml
+       volumes:
+         - breezemail-data:/data
+         - /mnt:/mnt
+         - /opt:/opt
+   ```
+2. BreezeMail writes files as user and group 1000. If your folder belongs to someone else, either give that user write access on the server, or set `PUID` and `PGID` to the folder owner's IDs (`id <username>` on the server shows them). Running `ls -ln /mnt/DRIVE` shows the owner's numbers.
+3. Redeploy the stack, then press **Browse**. The picker tells you if BreezeMail can't write to a folder, and **New folder** makes a sub-folder such as `/mnt/DRIVE/Press Kits`.
+
+Zips are named after the date, sender and subject. They never overwrite an existing file; a second copy gets ` (2)` added.
+
 ## Updates
 
 Every time you open BreezeMail it checks GitHub for a newer release. If there is one, it shows the patch notes for every release since your version, with **Update Later** and **Update Now**.
@@ -100,7 +119,7 @@ Useful environment variables:
 | `UPDATE_MODE` | *(unset)* | `git` for git-checkout installs; see [Updates](#updates) |
 | `UPDATE_REPO` | `hazarduz/BreezeMail` | Repo whose Releases are checked |
 | `IMAP_ALLOW_SELF_SIGNED` | `false` | Accept self-signed IMAP certificates (home mail servers) |
-| `PUID` / `PGID` | `1000` | User the container drops to |
+| `PUID` / `PGID` | `1000` | User and group BreezeMail runs and writes files as |
 
 ## Releasing a new version
 

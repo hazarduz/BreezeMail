@@ -12,6 +12,7 @@ import { IMAGE_EXT, sanitizeName } from './links.js';
 import { checkForUpdate, applyUpdate } from './updater.js';
 import * as core from './core.js';
 import { listModels } from './gemini.js';
+import { browse, makeFolder, checkWritableFolder } from './folders.js';
 
 const app = express();
 if (config.trustProxy) app.set('trust proxy', true);
@@ -199,6 +200,12 @@ app.get('/api/mails/:key/zip', (req, res) => {
   zip.finalize();
 });
 
+app.post('/api/mails/:key/save-zip', wrap(async (req, res) => res.json({ file: await core.saveZipToServer(req.params.key) })));
+
+// ---------- server folders (picker) ----------
+app.get('/api/fs/browse', wrap(async (req, res) => res.json(browse(req.query.path, { extraShortcuts: [config.downloadsDir] }))));
+app.post('/api/fs/mkdir', wrap(async (req, res) => res.json(browse(makeFolder(req.body?.parent, req.body?.name)))));
+
 // ---------- articles ----------
 app.get('/api/articles', (req, res) => res.json(core.listArticles()));
 app.get('/api/articles/:id', (req, res) => {
@@ -222,14 +229,15 @@ app.post('/api/articles/:id/regenerate', wrap(async (req, res) => {
 
 // ---------- settings ----------
 const EDITABLE = ['themeMode', 'daysToScan', 'unreadOnly', 'maxPerAccount', 'scanIntervalMinutes', 'authorName', 'siteName',
-  'styleFeedUrl', 'styleNotes', 'updateRepo', 'autoCheckUpdates', 'autoZipToDevice', 'styleSamples', 'aiProvider', 'geminiModel'];
-app.put('/api/settings', (req, res) => {
+  'styleFeedUrl', 'styleNotes', 'updateRepo', 'autoCheckUpdates', 'autoZipToDevice', 'styleSamples', 'aiProvider', 'geminiModel', 'serverZipFolder'];
+app.put('/api/settings', wrap(async (req, res) => {
   const patch = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => EDITABLE.includes(k)));
+  if (patch.serverZipFolder) patch.serverZipFolder = checkWritableFolder(patch.serverZipFolder);
   saveSettings(patch);
   if ('scanIntervalMinutes' in patch) core.scheduleScans();
   core.bus.emit('event', { type: 'changed', what: 'settings' });
   res.json(publicSettings());
-});
+}));
 app.put('/api/secrets', wrap(async (req, res) => {
   const b = req.body || {};
   if (b.geminiKey) await listModels(String(b.geminiKey).trim()); // reject a bad key before saving it

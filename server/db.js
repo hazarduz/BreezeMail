@@ -57,6 +57,7 @@ export const DEFAULT_SETTINGS = {
   updateRepo: config.defaultRepo,
   autoCheckUpdates: true,
   autoZipToDevice: true,
+  serverZipFolder: '', // '' = off; otherwise a folder on the server to save press kit zips into
 };
 
 export function getSettings() {

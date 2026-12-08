@@ -3,6 +3,11 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.5.0] - 2026-12-08
+
+- Save press kit zips to a folder on your server: Settings → Downloads → Browse opens a Sonarr-style folder picker (with shortcuts, breadcrumbs and New folder). After "I'm interested", a zip is saved there too, and each email has a "Save .zip to folder" button.
+- To use folders such as /mnt/DRIVE or /opt/FILES, add them as volumes to your stack (e.g. /mnt:/mnt). See the README for the details, including PUID/PGID if BreezeMail can't write to your drive.
+
 ## [0.4.0] - 2026-12-08
 
 - Removed the separate breezemail-updater container. BreezeMail is now a single container and no longer needs access to Docker.

@@ -195,3 +195,16 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 /* Forms with several inputs in a row: wrap onto separate lines on narrow screens instead of squashing. */
 form.row.wrap > .input.grow { flex: 1 1 200px; }
 form.row.wrap > .btn { flex: none; }
+
+/* Server folder picker (Settings → Downloads) */
+.folder-field { display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; min-width: 0; }
+.folder-field svg { flex: none; color: var(--brand); }
+.folder-picker .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 10px 0 6px; }
+.folder-picker .crumbs .chip { padding: 4px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.folder-picker input[name=path] { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.folder-list { border: 1px solid var(--border); border-radius: 16px; max-height: 320px; overflow-y: auto; }
+.folder-row { display: flex; width: 100%; align-items: center; gap: 10px; padding: 11px 14px; background: none; border: 0; border-bottom: 1px solid var(--border); color: var(--text); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.folder-row:last-child { border-bottom: 0; }
+.folder-row:hover, .folder-row:focus-visible { background: var(--surface-2, rgb(127 127 127 / .08)); }
+.folder-row svg { flex: none; color: var(--brand); }
+.folder-picker .small svg { vertical-align: -3px; color: var(--success, #22a06b); }

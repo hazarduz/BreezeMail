@@ -371,8 +371,9 @@ function mailDetail(key, standalone) {
         ${art.state === 'writing' ? '<span class="spinner"></span>' : '›'}</div></a>` : ''}
 
     ${listItem.downloadFolder ? `<div class="card pad" style="margin:14px 0">
-      <div class="section-title">${icon('done')}<span class="grow">Saved on your server</span>
-        <a class="btn btn-tonal" href="/api/mails/${enc(key)}/zip" download>${icon('download', 18)} Download all (.zip)</a></div>
+      <div class="section-title">${icon('done')}<span class="grow">Saved on your server</span></div>
+      <div class="row wrap" style="margin-bottom:10px"><a class="btn btn-tonal" href="/api/mails/${enc(key)}/zip" download>${icon('download', 18)} Download all (.zip)</a>
+        ${S.state.settings.serverZipFolder && listItem.downloadedFiles.length ? `<button class="btn btn-ghost" data-action="save-zip" data-key="${esc(key)}" title="Save a zip to ${esc(S.state.settings.serverZipFolder)}">${icon('folder', 18)} Save .zip to folder</button>` : ''}</div>
       <div class="muted tiny" style="word-break:break-all">downloads/${esc(listItem.downloadFolder)}</div>
       ${!listItem.downloadedFiles.length ? '<p class="small">No downloadable files were found. Links that need a browser are listed below and in <b>_email.txt</b>.</p>' : ''}
       ${images.length ? `<div class="gallery">${images.map((f) => `<a href="${fileUrl(f)}" target="_blank" title="${esc(f)}"><img loading="lazy" src="${fileUrl(f)}" alt="${esc(f)}"></a>`).join('')}</div>` : ''}
@@ -503,6 +504,9 @@ function settingsPage() {
 
     <div class="card pad stack"><div class="section-title" style="margin:0">${icon('folder')}Downloads</div>
       <div class="row"><div class="grow"><div style="font-weight:650">Also download a .zip to this device</div><div class="muted small">After “I'm interested”, your browser saves the press kit as a zip. Files are always kept on the server too.</div></div>${toggle('autoZipToDevice', s.autoZipToDevice)}</div>
+      <div><div style="font-weight:650">Save a .zip to a folder on the server</div><div class="muted small">After “I'm interested”, a zip of the press kit is also saved here, e.g. a drive mounted at /mnt.</div></div>
+      <div class="row"><button class="input grow folder-field" data-action="pick-folder" title="Choose a folder">${icon('folder', 18)}<span class="ellipsis">${s.serverZipFolder ? esc(s.serverZipFolder) : '<span class="muted">Off. Choose a folder…</span>'}</span></button>
+        ${s.serverZipFolder ? '<button class="btn btn-ghost" data-action="clear-folder">Turn off</button>' : '<button class="btn btn-tonal" data-action="pick-folder">Browse</button>'}</div>
     </div>
 
     <div class="card pad stack"><div class="section-title" style="margin:0">${icon('spark')}AI writer</div>
@@ -558,6 +562,48 @@ function geminiModelPicker(s) {
     ${models.map((m) => `<option value="${esc(m.id)}" ${m.id === s.geminiModel ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
     ${s.geminiModel && !models.some((m) => m.id === s.geminiModel) ? `<option value="${esc(s.geminiModel)}" selected>${esc(s.geminiModel)}</option>` : ''}</select></label>
     <p class="muted small" style="margin:-6px 0 0">Automatic picks Google's newest free Flash model. Pro models may need billing.</p>`;
+}
+
+// ---------------------------------------------------------------- folder picker (server-side folders)
+async function openFolderPicker(start) {
+  S.picker = { loading: true };
+  await pickerGo(start || S.state.settings.serverZipFolder || '/mnt');
+}
+
+async function pickerGo(path) {
+  try {
+    S.picker = { ...(await api(`/api/fs/browse?path=${enc(path)}`)), error: '' };
+  } catch (e) {
+    if (!S.picker?.path) { // couldn't even open the starting folder: fall back to /
+      if (path !== '/') return pickerGo('/');
+      toast(e.message, true);
+      return;
+    }
+    S.picker.error = e.message;
+  }
+  renderFolderPicker();
+}
+
+function renderFolderPicker() {
+  const p = S.picker;
+  const crumbs = p.path.split('/').filter(Boolean);
+  modal(`<div class="modal-body folder-picker">
+    <h2 style="margin:0 0 4px;font-size:20px">Choose a folder</h2>
+    <div class="muted small" style="margin-bottom:12px">Folders BreezeMail can see on your server. Don't see your drive? Add it as a volume in your stack first.</div>
+    <form class="row" data-form="picker-path"><input class="input grow" name="path" value="${esc(p.path)}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Folder path"><button class="btn btn-tonal">Go</button></form>
+    <div class="crumbs">${[['/', '/'], ...crumbs.map((c, i) => [c, `/${crumbs.slice(0, i + 1).join('/')}`])].map(([label, to]) => `<button class="chip" data-action="picker-open" data-path="${esc(to)}">${esc(label)}</button>`).join('<span class="muted">›</span>')}</div>
+    ${p.shortcuts?.length ? `<div class="row wrap" style="gap:6px;margin:4px 0 8px"><span class="muted tiny">Quick:</span>${p.shortcuts.map((sc) => `<button class="chip" data-action="picker-open" data-path="${esc(sc)}">${esc(sc)}</button>`).join('')}</div>` : ''}
+    ${p.error ? `<div class="small" style="color:var(--danger);margin:6px 0">${esc(p.error)}</div>` : ''}
+    <div class="folder-list">
+      ${p.parent ? `<button class="folder-row" data-action="picker-open" data-path="${esc(p.parent)}">${icon('back', 18)}<span class="grow">..</span></button>` : ''}
+      ${p.dirs.map((d) => `<button class="folder-row" data-action="picker-open" data-path="${esc(d.path)}">${icon('folder', 18)}<span class="grow ellipsis">${esc(d.name)}</span><span class="muted">›</span></button>`).join('')}
+      ${!p.dirs.length ? '<div class="muted small" style="padding:14px">No folders in here.</div>' : ''}
+    </div>
+    <div class="row" style="margin-top:8px;align-items:flex-start"><div class="small grow" style="padding-top:8px;${p.writable ? '' : 'color:var(--danger)'}">${p.writable ? `${icon('done', 16)} BreezeMail can save to this folder.` : `BreezeMail can't write to this folder. Pick another, or give it write access on your server.`}</div>
+      ${p.writable ? `<button class="btn btn-text" data-action="picker-new">${icon('plus', 18)} New folder</button>` : ''}</div>
+  </div>
+  <div class="modal-foot"><button class="btn btn-ghost" data-action="close-modal">Cancel</button>
+    <button class="btn btn-primary" data-action="picker-select" ${p.writable ? '' : 'disabled'}>Select this folder</button></div>`);
 }
 
 // ---------------------------------------------------------------- modals
@@ -674,7 +720,8 @@ document.addEventListener('click', async (e) => {
     case 'interested': {
       try {
         const m = await api(`/api/mails/${enc(key)}/interested`, { method: 'POST' });
-        toast(`Marked as read · ${m.downloadedFiles.length} file${m.downloadedFiles.length === 1 ? '' : 's'} saved.`);
+        toast(`Marked as read · ${m.downloadedFiles.length} file${m.downloadedFiles.length === 1 ? '' : 's'} saved${m.savedZip ? ` · zip saved to ${m.savedZip}` : ''}.`);
+        if (m.savedZipError) toast(m.savedZipError, true);
         if (S.state.settings.autoZipToDevice) triggerDownload(`/api/mails/${enc(key)}/zip`);
       } catch (err) { toast(err.message, true); }
       break;
@@ -683,6 +730,7 @@ document.addEventListener('click', async (e) => {
       toast('Picking up: marking as read and grabbing assets…');
       try {
         const r = await api(`/api/mails/${enc(key)}/pickup`, { method: 'POST' });
+        if (r.savedZipError) toast(r.savedZipError, true);
         toast(`${S.state.settings.aiProvider === 'anthropic' ? 'Claude' : 'Gemini'} is writing your draft.`);
         go(`#/article/${enc(r.articleId)}`);
       } catch (err) { toast(err.message, true); }
@@ -719,6 +767,40 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'close-modal': closeModal(); break;
+    case 'pick-folder': openFolderPicker(); break;
+    case 'picker-open': pickerGo(t.dataset.path); break;
+    case 'picker-new': {
+      const name = prompt(`New folder inside ${S.picker.path}:`);
+      if (!name) break;
+      try {
+        S.picker = { ...(await api('/api/fs/mkdir', { method: 'POST', body: { parent: S.picker.path, name } })), error: '' };
+        renderFolderPicker();
+      } catch (err) { S.picker.error = err.message; renderFolderPicker(); }
+      break;
+    }
+    case 'picker-select':
+      try {
+        S.state.settings = await api('/api/settings', { method: 'PUT', body: { serverZipFolder: S.picker.path } });
+        closeModal();
+        toast(`Press kit zips will be saved to ${S.state.settings.serverZipFolder}.`);
+        render();
+      } catch (err) { S.picker.error = err.message; renderFolderPicker(); }
+      break;
+    case 'clear-folder':
+      await saveSetting({ serverZipFolder: '' });
+      toast('Zips will no longer be saved to a server folder.');
+      render();
+      break;
+    case 'save-zip': {
+      t.disabled = true;
+      t.innerHTML = '<span class="spinner"></span> Saving…';
+      try {
+        const r = await api(`/api/mails/${enc(key)}/save-zip`, { method: 'POST' });
+        toast(`Saved ${r.file}`);
+      } catch (err) { toast(err.message, true); }
+      render();
+      break;
+    }
     case 'fetch-style': {
       t.disabled = true;
       t.innerHTML = '<span class="spinner"></span> Fetching…';
@@ -810,6 +892,9 @@ document.addEventListener('submit', async (e) => {
         if (f.dataset.secret === 'geminiKey') S.geminiModels = null;
         toast('Saved.');
         render();
+        break;
+      case 'picker-path':
+        await pickerGo(data.path);
         break;
       case 'login-email':
         S.state.settings = await api('/api/login-email', { method: 'POST', body: data });
