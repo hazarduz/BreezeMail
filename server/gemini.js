@@ -8,6 +8,10 @@ const NOT_TEXT = /embed|image|tts|audio|live|vision|robotics|computer-use|aqa|le
 
 export class GeminiError extends Error {
   userFacing = true; // already a friendly message: show as-is
+  constructor(message, { retryable = false } = {}) {
+    super(message);
+    this.retryable = retryable; // busy or out of free quota: worth trying another model or service
+  }
 }
 
 async function apiError(res) {
@@ -19,7 +23,10 @@ async function apiError(res) {
     status = j.error?.status || '';
   } catch { /* not JSON */ }
   if (res.status === 429 || status === 'RESOURCE_EXHAUSTED') {
-    return new GeminiError("Gemini's free limit is used up for now (it resets daily, at midnight Pacific time). Try again later, or pick a lighter model in Settings → AI writer.");
+    return new GeminiError("Gemini's free limit is used up for now (it resets daily, at midnight Pacific time).", { retryable: true });
+  }
+  if (res.status >= 500 || status === 'UNAVAILABLE' || /overloaded|high demand/i.test(msg)) {
+    return new GeminiError('Gemini is very busy right now (Google\'s free models get overloaded at peak times).', { retryable: true });
   }
   if (/api key/i.test(msg) || res.status === 401 || res.status === 403 || status === 'PERMISSION_DENIED' || status === 'UNAUTHENTICATED') {
     return new GeminiError(`Your Gemini API key was rejected. Check it in Settings → AI writer. (${msg || res.status})`);
@@ -37,7 +44,7 @@ async function request(path, key, init = {}) {
       headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json', ...(init.headers || {}) },
     });
   } catch (e) {
-    throw new GeminiError(`Could not reach the Gemini API (${e.cause?.code || e.message}).`);
+    throw new GeminiError(`Could not reach the Gemini API (${e.cause?.code || e.message}).`, { retryable: true });
   }
   if (!res.ok) throw await apiError(res);
   return res;
@@ -115,7 +122,10 @@ export async function streamGemini({ key, model, system, user, onText }) {
     const payload = line.slice(5).trim();
     if (!payload) return;
     const j = JSON.parse(payload);
-    if (j.error) throw new GeminiError(`Gemini API error: ${j.error.message || j.error.status}`);
+    if (j.error) {
+      const busy = j.error.code === 429 || j.error.code >= 500 || /UNAVAILABLE|RESOURCE_EXHAUSTED/.test(j.error.status || '');
+      throw new GeminiError(busy ? 'Gemini is very busy right now.' : `Gemini API error: ${j.error.message || j.error.status}`, { retryable: busy });
+    }
     if (j.promptFeedback?.blockReason) blocked = j.promptFeedback.blockReason;
     const c = j.candidates?.[0];
     if (c?.finishReason) finish = c.finishReason;

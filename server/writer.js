@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { resolveModel, streamGemini } from './gemini.js';
+import { listModels as listGeminiModels, streamGemini } from './gemini.js';
+import { COMPAT_PROVIDERS, listCompatModels, streamCompat } from './openai-compat.js';
 
 export const MODEL = 'claude-opus-5-5';
 
@@ -50,24 +51,121 @@ export function userPrompt(mail) {
   return `${ANGLES[mail.category] || ANGLES.other}\n\n<email>\nFrom: ${mail.fromName} <${mail.fromEmail}>\nSubject: ${mail.subject}\nDate: ${mail.date}\n\n${email}\n</email>\n\nWrite the post now. Output only the Markdown post.`;
 }
 
-/** The provider the writer will use, and whether its key is set. */
+/** Every AI writer BreezeMail can use. */
+export const PROVIDERS = {
+  gemini: { name: 'Google Gemini', tag: 'Free', keyUrl: 'https://aistudio.google.com/apikey',
+    about: "Free within Google's daily limits, no card needed. Google's free models can get busy at peak times; BreezeMail then switches to another free Gemini model, then to your backup writer. On the free tier Google may use what you send to improve its products." },
+  ...COMPAT_PROVIDERS,
+  anthropic: { name: 'Claude (Anthropic)', tag: 'Paid', keyUrl: 'https://console.anthropic.com',
+    about: "Anthropic's API, billed per use and separate from a Claude.ai subscription. The best at sounding like you." },
+};
+
+/** Model chosen for a provider ('' = automatic). Older installs stored Gemini's in geminiModel. */
+const chosenModel = (settings, provider) => settings.aiModels?.[provider] || (provider === 'gemini' ? settings.geminiModel : '') || '';
+
+/** Whether a provider has what it needs (a key, or a URL for local ones). */
+export function providerReady(provider, settings, getSecret) {
+  const p = PROVIDERS[provider];
+  if (!p) return false;
+  if (p.noKey || p.optionalKey) return provider !== 'custom' || !!settings.aiBaseUrls?.custom;
+  return !!getSecret(provider);
+}
+
+/** The main writer, or why it can't run yet. */
 export function aiProvider(settings, getSecret) {
-  const provider = settings.aiProvider === 'anthropic' ? 'anthropic' : 'gemini';
-  const key = getSecret(provider);
-  const label = provider === 'anthropic' ? 'Anthropic (Claude)' : 'Google Gemini';
-  return { provider, key, missing: key ? '' : `Add your ${label} API key in Settings → AI writer first.` };
+  const provider = PROVIDERS[settings.aiProvider] ? settings.aiProvider : 'gemini';
+  const ready = providerReady(provider, settings, getSecret);
+  const p = PROVIDERS[provider];
+  return {
+    provider, key: getSecret(provider),
+    missing: ready ? '' : provider === 'custom' ? 'Enter your AI service\'s URL in Settings → AI writer first.' : `Add your ${p.name} API key in Settings → AI writer first.`,
+  };
+}
+
+/** Lists models for a provider (Claude uses a fixed model). */
+export async function listProviderModels(provider, { key, baseUrl }) {
+  if (provider === 'gemini') return listGeminiModels(key);
+  if (COMPAT_PROVIDERS[provider]) return listCompatModels(provider, { key, baseUrl });
+  return [];
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const RETRY_MS = Number(process.env.BREEZEMAIL_RETRY_MS ?? 2500);
+const isRetryable = (e) => !!e?.retryable || e?.name === 'TypeError' || /terminated|ECONNRESET|socket hang up|fetch failed/i.test(e?.message || '');
+
+/** Writes with one provider, moving on to its other models when one is busy or out of free quota. */
+async function writeWith(provider, { key, settings, mail, onText, onNote }) {
+  const system = systemPrompt(settings);
+  const user = userPrompt(mail);
+  if (provider === 'anthropic') return { text: await writeWithClaude({ apiKey: key, settings, mail, onText }), model: MODEL };
+
+  const baseUrl = settings.aiBaseUrls?.[provider];
+  const chosen = chosenModel(settings, provider);
+  let candidates = [];
+  try {
+    const all = (await listProviderModels(provider, { key, baseUrl })).map((m) => m.id);
+    // Paid-only models (Gemini Pro) are skipped when switching; a chosen model always goes first.
+    const auto = provider === 'gemini' ? all.filter((id) => !/pro/.test(id)) : all;
+    candidates = [...new Set([chosen, ...auto].filter(Boolean))];
+  } catch (e) {
+    if (!chosen) throw e;
+    candidates = [chosen];
+  }
+  if (!candidates.length) throw Object.assign(new Error(`${PROVIDERS[provider].name} has no models available for writing.`), { userFacing: true });
+  const maxModels = provider === 'ollama' || provider === 'custom' ? 1 : 4;
+
+  let lastErr;
+  for (const [i, model] of candidates.slice(0, maxModels).entries()) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        if (i > 0 || attempt > 0) onText?.('');
+        const run = provider === 'gemini'
+          ? streamGemini({ key, model, system, user, onText })
+          : streamCompat(provider, { key, baseUrl, model, system, user, onText });
+        return { text: await run, model };
+      } catch (e) {
+        lastErr = e;
+        if (!isRetryable(e)) throw e;
+        const busy = /busy/i.test(e.message);
+        if (attempt === 0 && busy) { onNote?.(`${PROVIDERS[provider].name} is busy, trying again…`); await sleep(RETRY_MS); continue; }
+        if (candidates[i + 1] && i + 1 < maxModels) onNote?.(`${model} is ${busy ? 'busy' : 'out of free quota'}, trying ${candidates[i + 1]}…`);
+        break;
+      }
+    }
+  }
+  throw lastErr;
 }
 
 /**
- * Streams a draft article for `mail` with the chosen provider. Calls
- * onText(fullTextSoFar) as text arrives and returns the full Markdown.
+ * Streams a draft article for `mail`: the main writer first, then the backup
+ * writer if the main one is busy or out of free quota. Calls onText(textSoFar)
+ * and onNote(statusMessage). Returns { text, provider, model }.
  */
-export async function writeArticle({ provider, apiKey, settings, mail, onText }) {
-  if (provider === 'gemini') {
-    const model = await resolveModel(apiKey, settings.geminiModel);
-    return streamGemini({ key: apiKey, model, system: systemPrompt(settings), user: userPrompt(mail), onText });
+export async function writeArticle({ settings, getSecret, mail, onText, onNote }) {
+  const main = aiProvider(settings, getSecret);
+  if (main.missing) throw Object.assign(new Error(main.missing), { userFacing: true });
+  const order = [main.provider];
+  if (settings.aiBackup && settings.aiBackup !== main.provider && providerReady(settings.aiBackup, settings, getSecret)) order.push(settings.aiBackup);
+
+  let firstErr;
+  for (const [i, provider] of order.entries()) {
+    try {
+      if (i > 0) {
+        onNote?.(`${PROVIDERS[order[0]].name} is unavailable, so your backup writer (${PROVIDERS[provider].name}) is writing this one…`);
+        onText?.('');
+      }
+      const r = await writeWith(provider, { key: getSecret(provider), settings, mail, onText, onNote });
+      return { ...r, provider };
+    } catch (e) {
+      firstErr ??= e;
+      if (!isRetryable(e) || i === order.length - 1) {
+        if (i > 0) throw Object.assign(new Error(`${firstErr.message} Your backup writer failed too: ${e.message}`), { userFacing: true });
+        const hint = isRetryable(e) && order.length === 1 ? ' Tip: choose a backup writer in Settings → AI writer, and BreezeMail will switch to it automatically next time.' : '';
+        throw Object.assign(new Error(`${e.message}${hint}`), { userFacing: true });
+      }
+    }
   }
-  return writeWithClaude({ apiKey, settings, mail, onText });
+  throw firstErr;
 }
 
 /** Claude, via the official Anthropic SDK with server-side refusal fallbacks enabled. */
@@ -98,10 +196,11 @@ async function writeWithClaude({ apiKey, settings, mail, onText }) {
     if (!text.trim()) throw new Error('Claude returned an empty response.');
     return text;
   } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError) throw new Error('Your Anthropic API key was rejected. Check it in Settings.');
-    if (err instanceof Anthropic.RateLimitError) throw new Error('Rate limited by the Claude API. Try again in a minute.');
-    if (err instanceof Anthropic.APIConnectionError) throw new Error('Could not reach the Claude API.');
-    if (err instanceof Anthropic.APIError) throw new Error(`Claude API error ${err.status ?? ''}: ${err.message}`);
+    const fail = (msg, retryable = false) => Object.assign(new Error(msg), { userFacing: true, retryable });
+    if (err instanceof Anthropic.AuthenticationError) throw fail('Your Anthropic API key was rejected. Check it in Settings → AI writer.');
+    if (err instanceof Anthropic.RateLimitError) throw fail('Rate limited by the Claude API.', true);
+    if (err instanceof Anthropic.APIConnectionError) throw fail('Could not reach the Claude API.', true);
+    if (err instanceof Anthropic.APIError) throw fail(`Claude API error ${err.status ?? ''}: ${err.message}`, (err.status ?? 0) >= 500);
     throw err;
   }
 }

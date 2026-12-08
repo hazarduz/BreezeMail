@@ -12,6 +12,8 @@ import { IMAGE_EXT, sanitizeName } from './links.js';
 import { checkForUpdate, applyUpdate, collectUpdateHelpers } from './updater.js';
 import * as core from './core.js';
 import { listModels } from './gemini.js';
+import { PROVIDERS, providerReady, listProviderModels } from './writer.js';
+import { pullOllamaModel } from './openai-compat.js';
 import { browse, makeFolder, checkWritableFolder } from './folders.js';
 
 const app = express();
@@ -101,7 +103,7 @@ const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => re
 // ---------- state ----------
 function publicSettings() {
   const s = getSettings();
-  return { ...s, hasAnthropicKey: !!core.getSecret('anthropic'), hasGeminiKey: !!core.getSecret('gemini'), hasGithubToken: !!core.getSecret('github'), loginEmail: loginEmail(), updateMode: config.updateMode };
+  return { ...s, hasAnthropicKey: !!core.getSecret('anthropic'), hasGeminiKey: !!core.getSecret('gemini'), aiKeys: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, !!core.getSecret(p)])), aiProviders: PROVIDERS, hasGithubToken: !!core.getSecret('github'), loginEmail: loginEmail(), updateMode: config.updateMode };
 }
 app.get('/api/state', (req, res) => {
   res.json({
@@ -235,10 +237,20 @@ app.post('/api/articles/:id/regenerate', wrap(async (req, res) => {
 
 // ---------- settings ----------
 const EDITABLE = ['themeMode', 'daysToScan', 'unreadOnly', 'maxPerAccount', 'scanIntervalMinutes', 'authorName', 'siteName',
-  'styleFeedUrl', 'styleNotes', 'updateRepo', 'autoCheckUpdates', 'autoZipToDevice', 'styleSamples', 'aiProvider', 'geminiModel', 'serverZipFolder'];
+  'styleFeedUrl', 'styleNotes', 'updateRepo', 'autoCheckUpdates', 'autoZipToDevice', 'styleSamples', 'aiProvider', 'aiBackup', 'aiModels', 'aiBaseUrls', 'geminiModel', 'serverZipFolder'];
 app.put('/api/settings', wrap(async (req, res) => {
   const patch = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => EDITABLE.includes(k)));
   if (patch.serverZipFolder) patch.serverZipFolder = checkWritableFolder(patch.serverZipFolder);
+  for (const k of ['aiProvider', 'aiBackup']) {
+    if (k in patch && !(patch[k] === '' && k === 'aiBackup') && !PROVIDERS[patch[k]]) throw new Error('Unknown AI writer.');
+  }
+  // Maps are merged, so the page can change one provider's model or URL at a time.
+  for (const k of ['aiModels', 'aiBaseUrls']) {
+    if (!(k in patch)) continue;
+    const merged = { ...(getSettings()[k] || {}) };
+    for (const [p, val] of Object.entries(patch[k] || {})) if (PROVIDERS[p]) merged[p] = String(val || '').trim();
+    patch[k] = merged;
+  }
   saveSettings(patch);
   if ('scanIntervalMinutes' in patch) core.scheduleScans();
   core.bus.emit('event', { type: 'changed', what: 'settings' });
@@ -250,6 +262,13 @@ app.put('/api/secrets', wrap(async (req, res) => {
   if ('anthropicKey' in b) core.setSecret('anthropic', String(b.anthropicKey || '').trim());
   if ('githubToken' in b) core.setSecret('github', String(b.githubToken || '').trim());
   if ('geminiKey' in b) core.setSecret('gemini', String(b.geminiKey || '').trim());
+  // Keys for the other AI services: { aiKey: { provider, key } }. Checked by listing models first.
+  if (b.aiKey && PROVIDERS[b.aiKey.provider]) {
+    const { provider } = b.aiKey;
+    const key = String(b.aiKey.key || '').trim();
+    if (key && provider !== 'anthropic') await listProviderModels(provider, { key, baseUrl: getSettings().aiBaseUrls?.[provider] });
+    core.setSecret(provider, key);
+  }
   res.json(publicSettings());
 }));
 app.post('/api/login-email', (req, res) => {
@@ -271,6 +290,27 @@ app.get('/api/ai/gemini-models', wrap(async (req, res) => {
   const key = core.getSecret('gemini');
   if (!key) return res.json({ models: [] });
   res.json({ models: await listModels(key) });
+}));
+app.get('/api/ai/models', wrap(async (req, res) => {
+  const provider = String(req.query.provider || '');
+  if (!PROVIDERS[provider]) throw new Error('Unknown AI writer.');
+  const s = getSettings();
+  if (!providerReady(provider, s, core.getSecret)) return res.json({ models: [] });
+  res.json({ models: await listProviderModels(provider, { key: core.getSecret(provider), baseUrl: s.aiBaseUrls?.[provider] }) });
+}));
+// Ollama: download a model onto the server. Progress arrives as 'ollama-pull' events.
+let pulling = null;
+app.post('/api/ai/ollama/pull', wrap(async (req, res) => {
+  const name = String(req.body?.model || '').trim();
+  if (!/^[\w.\-/:]+$/.test(name)) throw new Error('Enter a model name such as llama3.2:3b.');
+  if (pulling) throw new Error(`Already downloading ${pulling}.`);
+  pulling = name;
+  const emit = (status, extra = {}) => core.bus.emit('event', { type: 'ollama-pull', model: name, status, ...extra });
+  pullOllamaModel(getSettings().aiBaseUrls?.ollama, name, (status) => emit(status))
+    .then(() => emit('Downloaded', { done: true }))
+    .catch((e) => emit(e.message, { done: true, error: true }))
+    .finally(() => { pulling = null; });
+  res.json({ ok: true });
 }));
 app.post('/api/style/fetch', wrap(async (req, res) => res.json({ count: await core.refreshStyleSamples() })));
 

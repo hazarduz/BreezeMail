@@ -5,7 +5,7 @@ A self-hosted inbox sorter for games press. Run it in Docker on a PC, NAS or Ras
 - **Multiple accounts.** Add as many IMAP inboxes as you like (Gmail, Outlook, Yahoo, iCloud, Zoho, Fastmail and GMX presets, with auto-detect for other domains).
 - **Sorting.** Mail is grouped by sender and topic: review code or key, game demo or playtest, press release or news, event or interview invite, coverage request, newsletter, and sale or promo. You can change a category by hand.
 - **I'm interested.** Marks the email as read and downloads its attachments, press kits (Dropbox, Google Drive, OneDrive and press kit pages) and images to the server. It can also hand you everything as a one-click zip.
-- **Pick up & write.** Marks the email as read, then AI drafts a post in your voice (free with Google Gemini, or Claude if you have an Anthropic API key), learned from your own posts on Controller Nerds. You can edit it, copy it as Markdown or plain text, or regenerate it.
+- **Pick up & write.** Marks the email as read, then AI drafts a post in your voice (free with Google Gemini, Groq, OpenRouter, Cerebras or Mistral, on your own server with Ollama, or Claude if you have an Anthropic API key; if one is busy BreezeMail switches to a backup automatically), learned from your own posts on Controller Nerds. You can edit it, copy it as Markdown or plain text, or regenerate it.
 - **Read-only.** The only change BreezeMail ever makes to your real mailbox is setting the "read" flag on an email you chose. It never deletes, moves, replies or sends. Scanning uses peek fetches, so just looking doesn't mark anything read.
 - **Themes.** Light and dark modes, or follow the system setting.
 - **Your folders.** Pick a folder on the server (for example `/mnt/DRIVE`) with a Sonarr-style folder browser, and press kit zips are saved there too.
@@ -43,12 +43,33 @@ Your data (database, encrypted secrets, downloads) lives in the Docker volume `b
    - Gmail: turn on 2-Step Verification, then create one at <https://myaccount.google.com/apppasswords>.
    - Yahoo, iCloud, Zoho and Fastmail work the same way.
    - Outlook.com/Hotmail may refuse password IMAP logins on some accounts (Microsoft is moving to OAuth-only). If you get a login error there, forward that mail to another inbox, or use a custom domain hosted elsewhere.
-2. **Settings → AI writer.** Choose who writes your drafts:
-   - **Google Gemini (free):** create a key at <https://aistudio.google.com/apikey> (no card needed) and paste it in. BreezeMail picks Google's newest free Flash model automatically, or you can choose one. The free tier has daily limits that reset at midnight Pacific time, and Google may use free-tier requests to improve its products, so bear that in mind with embargoed news.
-   - **Claude (paid):** paste an Anthropic API key from <https://console.anthropic.com>. This is billed per use and is separate from a Claude.ai subscription.
+2. **Settings → AI writer.** Choose a **main writer** and, ideally, a **backup writer**. If the main one is busy or out of free quota, BreezeMail tries its other free models, then hands the draft to the backup, and tells you on the article page. Open a service in the list to paste its key and (optionally) pick a model.
+
+   | Writer | Cost | Get a key | Notes |
+   |---|---|---|---|
+   | Google Gemini | Free | <https://aistudio.google.com/apikey> | Good writer; often busy at peak times. Free-tier requests may be used by Google to improve its products. |
+   | Groq | Free | <https://console.groq.com/keys> | Very fast, generous free daily allowance. A great backup. |
+   | OpenRouter | Free | <https://openrouter.ai/keys> | One key, many models; BreezeMail only uses the `:free` ones. Small daily cap. |
+   | Cerebras | Free | <https://cloud.cerebras.ai> | Very fast, large free daily allowance. |
+   | Mistral | Free | <https://console.mistral.ai/api-keys> | Free "Experiment" plan; requests may be used for training. |
+   | Ollama | Free | none | Runs on your own server: private and never busy, but slower and less polished on a normal CPU. See below. |
+   | Other | — | — | Any OpenAI-compatible server (LM Studio, LocalAI…): enter its URL. |
+   | Claude | Paid | <https://console.anthropic.com> | Billed per use, separate from a Claude.ai subscription. Best at sounding like you. |
+
+   A good free setup: **Gemini as main, Groq as backup.** Free allowances change from time to time; each key is checked when you save it.
 
    Then press **Fetch my posts**. BreezeMail reads your recent Controller Nerds posts so the AI can copy your voice. You can add your own style notes too.
 3. **Settings → Updates.** Nothing to do: the repository is public, so update checks need no token. (If you ever make it private again, add a GitHub token with *Contents: read-only* access to it here.)
+
+### Running an AI on your own server (Ollama)
+
+Add the `ollama` service shown (commented out) at the bottom of `docker-compose.yml` to your stack and redeploy. Then in **Settings → AI writer**, open **Ollama (on your server)**, type a model name and press **Download model**:
+
+- `llama3.2:3b`: about 2 GB, runs on almost anything (4 GB+ RAM).
+- `gemma3:4b`: about 3 GB, a little better.
+- `qwen3:8b`: about 5 GB, writes noticeably better; needs 8 GB+ RAM.
+
+Without a graphics card a draft can take a few minutes, and small models write less naturally than the cloud ones, so Ollama works best as the **backup writer**. If Ollama runs somewhere else, put its address (e.g. `http://192.168.1.20:11434/v1`) in the Server URL box.
 
 ### Install as an app
 

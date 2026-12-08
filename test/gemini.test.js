@@ -54,7 +54,7 @@ test('lists text models, newest stable Flash first', async () => {
 test('streams an article and skips thought parts', async () => {
   const { writeArticle } = await import('../server/writer.js');
   const updates = [];
-  const text = await writeArticle({ provider: 'gemini', apiKey: 'good-key', settings, mail, onText: (t) => updates.push(t) });
+  const { text } = await writeArticle({ settings: { ...settings, aiProvider: 'gemini' }, getSecret: (n) => (n === 'gemini' ? 'good-key' : ''), mail, onText: (t) => updates.push(t) });
   assert.equal(text, '# Star Drifters Lands in March\n\nCracking news, this.');
   assert.ok(!text.includes('thinking'));
   assert.ok(seen.some((s) => s.url.startsWith('/models/gemini-3.0-flash:streamGenerateContent?alt=sse')));
@@ -63,6 +63,11 @@ test('streams an article and skips thought parts', async () => {
 
 test('friendly errors for bad keys and quota', async () => {
   const { writeArticle } = await import('../server/writer.js');
-  await assert.rejects(writeArticle({ provider: 'gemini', apiKey: 'bad-key', settings: { ...settings, geminiModel: 'gemini-3.0-flash' }, mail }), /Gemini API key was rejected/);
-  await assert.rejects(writeArticle({ provider: 'gemini', apiKey: 'good-key', settings: { ...settings, geminiModel: 'quota' }, mail }), /free limit is used up/);
+  const { streamGemini } = await import('../server/gemini.js');
+  const as = (key) => (n) => (n === 'gemini' ? key : '');
+  await assert.rejects(writeArticle({ settings: { ...settings, aiProvider: 'gemini', geminiModel: 'gemini-3.0-flash' }, getSecret: as('bad-key'), mail }), /Gemini API key was rejected/);
+  await assert.rejects(streamGemini({ key: 'good-key', model: 'quota', system: 'ghost-writing', user: 'x' }), (e) => /free limit is used up/.test(e.message) && e.retryable);
+  // A model out of free quota: moves on to the next free model by itself.
+  const r = await writeArticle({ settings: { ...settings, aiProvider: 'gemini', aiModels: { gemini: 'quota' } }, getSecret: as('good-key'), mail });
+  assert.equal(r.model, 'gemini-3.0-flash');
 });

@@ -3,6 +3,15 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.7.0] - 2026-12-08
+
+- AI writing no longer fails when Gemini is busy: BreezeMail retries, then switches to another free Gemini model by itself.
+- New free AI writers: Groq, OpenRouter (free models), Cerebras and Mistral, plus any OpenAI-compatible service. Each key is checked when you save it.
+- Choose a backup writer in Settings → AI writer. If your main writer is busy or out of free quota, the backup takes over automatically and the article page tells you.
+- Run an AI on your own server with Ollama: free, private and never busy. Add the Ollama container (see README), then download a model from Settings with one click.
+- Pick a model for each AI service, or leave it on Automatic.
+- The inbox is now resizable: drag the divider between the email list and the email to make the list wider or narrower. Double-click it to reset. Your size is remembered.
+
 ## [0.6.1] - 2026-12-08
 
 - After an update, browsers and the installed app now always load the new version's screens straight away, instead of possibly showing the previous version's files.

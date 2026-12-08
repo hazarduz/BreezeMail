@@ -52,8 +52,11 @@ export const DEFAULT_SETTINGS = {
   styleFeedUrl: 'https://www.controllernerds.co.uk/feed/',
   styleNotes: '',
   styleSamples: [],
-  aiProvider: 'gemini', // 'gemini' (free tier) or 'anthropic'
-  geminiModel: '', // '' = pick the best available automatically
+  aiProvider: 'gemini', // see PROVIDERS in writer.js
+  aiBackup: '', // used automatically when the main writer is busy or out of free quota ('' = none)
+  aiModels: {}, // provider -> chosen model ('' or missing = pick automatically)
+  aiBaseUrls: {}, // ollama / custom -> base URL
+  geminiModel: '', // older installs: chosen Gemini model (aiModels.gemini wins)
   updateRepo: config.defaultRepo,
   autoCheckUpdates: true,
   autoZipToDevice: true,

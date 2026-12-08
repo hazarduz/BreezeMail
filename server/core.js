@@ -183,7 +183,7 @@ export async function saveZipToServer(key) {
 
 export function requireWriter() {
   const ai = aiProvider(getSettings(), getSecret);
-  if (ai.missing) throw new Error(ai.missing);
+  if (ai.missing) throw Object.assign(new Error(ai.missing), { userFacing: true });
   return ai;
 }
 
@@ -236,15 +236,15 @@ export function startArticle(mailKey) {
     }
     let last = 0;
     try {
-      const ai = requireWriter();
-      const text = await writeArticle({
-        provider: ai.provider,
-        apiKey: ai.key,
+      requireWriter();
+      const { text } = await writeArticle({
         settings,
+        getSecret,
         mail,
+        onNote: (note) => bus.emit('event', { type: 'article-note', id, note }),
         onText: (t) => {
           const now = Date.now();
-          if (now - last < 150) return;
+          if (t && now - last < 150) return;
           last = now;
           const { title, body } = splitTitle(t);
           bus.emit('event', { type: 'article', id, title: title || mail.subject, body });

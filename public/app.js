@@ -114,6 +114,7 @@ const S = {
   live: {}, // articleId -> { title, body } while streaming
   ui: { view: 'fresh', category: null, account: '', q: '', group: false, editing: false },
   installPrompt: null,
+  notes: {}, // article id -> latest "switching writer" note
 };
 
 function applyTheme(mode) {
@@ -137,6 +138,23 @@ function connectEvents() {
   es = new EventSource('/api/events');
   es.onmessage = (e) => {
     const ev = JSON.parse(e.data);
+    if (ev.type === 'article-note') {
+      S.notes[ev.id] = ev.note;
+      const n = document.querySelector(`[data-live-note="${ev.id}"]`);
+      if (n) { n.textContent = ev.note; n.classList.remove('hidden'); }
+      return;
+    }
+    if (ev.type === 'ollama-pull') {
+      S.ollamaPull = ev;
+      const el = document.querySelector('[data-ollama-status]');
+      if (el && !ev.done) { el.textContent = `${ev.model}: ${ev.status}`; return; }
+      if (ev.done) {
+        if (S.aiModels) delete S.aiModels.ollama;
+        toast(ev.error ? ev.status : `${ev.model} is ready to write with.`, !!ev.error);
+      }
+      safeRender();
+      return;
+    }
     if (ev.type === 'article') {
       S.live[ev.id] = ev;
       const prose = document.querySelector(`[data-live-article="${ev.id}"]`);
@@ -164,7 +182,7 @@ async function refresh(what) {
     }
     if (what === 'articles') {
       S.articles = await api('/api/articles');
-      for (const a of S.articles) if (a.state !== 'writing') delete S.live[a.id];
+      for (const a of S.articles) if (a.state !== 'writing') { delete S.live[a.id]; delete S.notes[a.id]; }
       const key = route().name === 'mail' ? route().arg : S.ui.selected;
       if (key) S.mailCache[key] = await api(`/api/mails/${enc(key)}`).catch(() => S.mailCache[key]);
     }
@@ -302,7 +320,7 @@ function inboxPage() {
   </div>`;
 
   const selected = S.ui.selected && S.mails.find((m) => m.key === S.ui.selected) ? S.ui.selected : null;
-  return `<div class="split">${listPane}<div class="detail-pane" data-scroll="detail">${selected ? mailDetail(selected, false) : emptyState('mail', 'Pick an email', 'Select an email to read it, grab the press kit or write it up.')}</div></div>`;
+  return `<div class="split" style="--list-w:${listWidth()}px">${listPane}<div class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the email list (double-click to reset)" tabindex="0" data-splitter></div><div class="detail-pane" data-scroll="detail">${selected ? mailDetail(selected, false) : emptyState('mail', 'Pick an email', 'Select an email to read it, grab the press kit or write it up.')}</div></div>`;
 }
 
 function mailCard(m) {
@@ -427,7 +445,7 @@ function articlePage(id) {
       <button class="icon-btn" title="View source email" data-go="#/mail/${enc(a.mail_key)}">${icon('mail')}</button>
       <button class="icon-btn" title="Delete" data-action="delete-article" data-id="${esc(a.id)}">${icon('trash')}</button>
     </div>
-    ${writing ? '<div class="progress" style="margin-bottom:18px"><div></div></div>' : ''}
+    ${writing ? `<div class="progress" style="margin-bottom:10px"><div></div></div><div class="small muted ${S.notes[a.id] ? '' : 'hidden'}" data-live-note="${esc(a.id)}" style="margin-bottom:14px">${esc(S.notes[a.id] || '')}</div>` : ''}
     ${a.state === 'failed' ? `<div class="card pad" style="border-color:var(--danger);margin-bottom:16px"><div class="row"><span class="grow" style="color:var(--danger)">${esc(a.error || 'Something went wrong')}</span><button class="btn btn-tonal" data-action="regen" data-id="${esc(a.id)}">Retry</button></div></div>` : ''}
     ${S.ui.editing ? `<form class="stack" data-form="article" data-id="${esc(a.id)}">
         <label class="field">Headline<input class="input" name="title" value="${esc(title)}"></label>
@@ -511,14 +529,7 @@ function settingsPage() {
     </div>
 
     <div class="card pad stack"><div class="section-title" style="margin:0">${icon('spark')}AI writer</div>
-      <p class="muted small" style="margin:0">When you pick up an email, the AI drafts a post in your voice. Keys are stored encrypted on your server.</p>
-      <div class="segmented">${[['gemini', 'Google Gemini (free)'], ['anthropic', 'Claude (paid)']].map(([v, l]) => `<button class="${s.aiProvider === v ? 'active' : ''}" data-ai-provider="${v}">${l}</button>`).join('')}</div>
-      ${s.aiProvider === 'anthropic' ? `
-      <p class="muted small" style="margin:0">Uses Anthropic's API, which is billed per use and separate from a Claude.ai subscription. Get a key at <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a>.</p>
-      <form class="row" data-form="secret" data-secret="anthropicKey"><input class="input grow" type="password" name="value" autocomplete="off" placeholder="${s.hasAnthropicKey ? 'API key saved. Enter a new one to replace it' : 'Anthropic API key (sk-ant-…)'}"><button class="btn btn-tonal">Save</button></form>` : `
-      <p class="muted small" style="margin:0">Free within Google's daily limits, no card needed. Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. On the free tier Google may use what you send to improve its products, so think twice before picking up embargoed news.</p>
-      <form class="row" data-form="secret" data-secret="geminiKey"><input class="input grow" type="password" name="value" autocomplete="off" placeholder="${s.hasGeminiKey ? 'API key saved. Enter a new one to replace it' : 'Gemini API key (AIza…)'}"><button class="btn btn-tonal">Save</button></form>
-      ${s.hasGeminiKey ? geminiModelPicker(s) : ''}`}
+${aiWriterSettings(s)}
       <div class="row wrap"><label class="field grow">Your name<input class="input" value="${esc(s.authorName)}" data-setting="authorName"></label>
         <label class="field grow">Site<input class="input" value="${esc(s.siteName)}" data-setting="siteName"></label></div>
       <label class="field">Your site feed (to learn your writing style)<input class="input" value="${esc(s.styleFeedUrl)}" data-setting="styleFeedUrl"></label>
@@ -549,20 +560,76 @@ function settingsPage() {
   </div></div>`;
 }
 
-function geminiModelPicker(s) {
-  if (!S.geminiModels) {
-    S.geminiModels = 'loading';
-    api('/api/ai/gemini-models')
-      .then((r) => { S.geminiModels = r.models; })
-      .catch((e) => { S.geminiModels = []; toast(e.message, true); })
+const providerName = (p) => S.state.settings.aiProviders?.[p]?.name || p;
+const providerReady = (s, p) => {
+  const info = s.aiProviders?.[p];
+  if (!info) return false;
+  if (info.noKey) return true;
+  if (info.optionalKey) return !!s.aiBaseUrls?.[p];
+  return !!s.aiKeys?.[p];
+};
+
+function aiWriterSettings(s) {
+  const P = s.aiProviders || {};
+  const ids = Object.keys(P);
+  const opt = (id, sel, extra = '') => `<option value="${id}" ${sel ? 'selected' : ''}>${esc(P[id].name)} · ${esc(P[id].tag)}${extra}</option>`;
+  const notReady = (id) => (providerReady(s, id) ? '' : ' (set up below)');
+  const open = S.ui.aiOpen ?? s.aiProvider;
+  return `<p class="muted small" style="margin:0">When you pick up an email, the AI drafts a post in your voice. If your main writer is busy or out of free quota, BreezeMail tries its other models, then your backup writer. Keys are stored encrypted on your server.</p>
+    <div class="row wrap">
+      <label class="field grow">Main writer<select class="input" data-ai-pick="aiProvider">${ids.map((id) => opt(id, id === s.aiProvider, notReady(id))).join('')}</select></label>
+      <label class="field grow">Backup writer<select class="input" data-ai-pick="aiBackup"><option value="">None</option>${ids.filter((id) => id !== s.aiProvider).map((id) => opt(id, id === s.aiBackup, notReady(id))).join('')}</select></label>
+    </div>
+    ${s.aiBackup && !providerReady(s, s.aiBackup) ? `<p class="small" style="margin:0;color:var(--danger)">Your backup writer isn't set up yet, so it won't be used. Open ${esc(providerName(s.aiBackup))} below.</p>` : ''}
+    <div class="ai-list">${ids.map((id) => aiProviderCard(s, id, id === open)).join('')}</div>`;
+}
+
+function aiProviderCard(s, id, isOpen) {
+  const p = s.aiProviders[id];
+  const ready = providerReady(s, id);
+  const role = id === s.aiProvider ? 'Main' : id === s.aiBackup ? 'Backup' : '';
+  const keyForm = p.noKey ? '' : `<form class="row" data-form="ai-key" data-provider="${id}"><input class="input grow" type="password" name="value" autocomplete="off" placeholder="${s.aiKeys?.[id] ? 'API key saved. Enter a new one to replace it' : `${esc(p.name)} API key${p.optionalKey ? ' (if it needs one)' : ''}`}"><button class="btn btn-tonal">Save</button>${s.aiKeys?.[id] ? `<button class="btn btn-ghost" type="button" data-action="ai-key-remove" data-provider="${id}">Remove</button>` : ''}</form>`;
+  const urlField = p.editableUrl ? `<label class="field">Server URL<input class="input" data-ai-url="${id}" value="${esc(s.aiBaseUrls?.[id] || '')}" placeholder="${esc(p.baseUrl || 'http://192.168.1.10:1234/v1')}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>` : '';
+  const pull = id === 'ollama' ? ollamaPull() : '';
+  return `<details class="ai-item" data-ai-item="${id}" ${isOpen ? 'open' : ''}>
+    <summary><span class="grow"><b>${esc(p.name)}</b> <span class="chip-mini">${esc(p.tag)}</span>${role ? ` <span class="chip-mini brand">${role}</span>` : ''}</span>
+      <span class="small ${ready && !p.noKey ? 'ok' : 'muted'}">${p.noKey ? 'No key needed' : ready ? (p.optionalKey ? 'Set up' : 'Key saved') : 'Not set up'}</span></summary>
+    <div class="stack" style="padding:4px 2px 12px">
+      <p class="muted small" style="margin:0">${esc(p.about)}${p.keyUrl ? ` Get a key at <a href="${esc(p.keyUrl)}" target="_blank" rel="noopener">${esc(p.keyUrl.replace(/^https:\/\//, ''))}</a>.` : ''}</p>
+      ${urlField}${keyForm}
+      ${ready && id !== 'anthropic' ? modelPicker(s, id) : ''}
+      ${pull}
+    </div></details>`;
+}
+
+function modelPicker(s, id) {
+  S.aiModels ??= {};
+  if (!S.aiModels[id]) {
+    S.aiModels[id] = 'loading';
+    api(`/api/ai/models?provider=${enc(id)}`)
+      .then((r) => { S.aiModels[id] = { models: r.models }; })
+      .catch((e) => { S.aiModels[id] = { models: [], error: e.message }; })
       .finally(() => { if (route().name === 'settings') safeRender(); });
   }
-  const models = Array.isArray(S.geminiModels) ? S.geminiModels : [];
-  const auto = models[0] ? `Automatic (currently ${esc(models[0].name)})` : 'Automatic (recommended)';
-  return `<label class="field">Model<select class="input" data-setting="geminiModel"><option value="">${auto}</option>
-    ${models.map((m) => `<option value="${esc(m.id)}" ${m.id === s.geminiModel ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
-    ${s.geminiModel && !models.some((m) => m.id === s.geminiModel) ? `<option value="${esc(s.geminiModel)}" selected>${esc(s.geminiModel)}</option>` : ''}</select></label>
-    <p class="muted small" style="margin:-6px 0 0">Automatic picks Google's newest free Flash model. Pro models may need billing.</p>`;
+  const st = S.aiModels[id];
+  if (st === 'loading') return '<div class="muted small"><span class="spinner"></span> Loading models…</div>';
+  const models = st.models || [];
+  const chosen = s.aiModels?.[id] || (id === 'gemini' ? s.geminiModel : '') || '';
+  const auto = models[0] ? `Automatic (currently ${esc(models[0].name)})` : 'Automatic';
+  const err = st.error ? `<p class="small" style="margin:0;color:var(--danger)">${esc(st.error)} <button class="btn btn-text" data-action="ai-models-reload" data-provider="${id}">Try again</button></p>` : '';
+  const none = !st.error && !models.length ? `<p class="muted small" style="margin:0">${id === 'ollama' ? 'No models on your Ollama server yet. Download one below.' : 'No models found.'}</p>` : '';
+  return `${err}${none}${models.length || chosen ? `<label class="field">Model<select class="input" data-ai-model="${id}"><option value="">${auto}</option>
+    ${models.map((m) => `<option value="${esc(m.id)}" ${m.id === chosen ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
+    ${chosen && !models.some((m) => m.id === chosen) ? `<option value="${esc(chosen)}" selected>${esc(chosen)}</option>` : ''}</select></label>` : ''}`;
+}
+
+function ollamaPull() {
+  const pl = S.ollamaPull;
+  const busy = pl && !pl.done;
+  return `<form class="row wrap" data-form="ollama-pull"><input class="input grow" name="model" value="${esc(pl?.model || 'llama3.2:3b')}" placeholder="Model name, e.g. llama3.2:3b" autocomplete="off" autocapitalize="off" spellcheck="false" ${busy ? 'disabled' : ''}>
+      <button class="btn btn-tonal" ${busy ? 'disabled' : ''}>${busy ? '<span class="spinner"></span>' : icon('download', 18)} Download model</button></form>
+    ${pl ? `<div class="small ${pl.error ? '' : 'muted'}" data-ollama-status style="${pl.error ? 'color:var(--danger)' : ''}">${esc(pl.model)}: ${esc(pl.status)}</div>` : ''}
+    <p class="muted small" style="margin:0">Suggestions: <b>llama3.2:3b</b> (2 GB, fine on most servers), <b>gemma3:4b</b> (3 GB) or <b>qwen3:8b</b> (5 GB, writes better, needs 8 GB+ RAM). Browse more at ollama.com/library.</p>`;
 }
 
 // ---------------------------------------------------------------- folder picker (server-side folders)
@@ -717,6 +784,58 @@ function triggerDownload(url) {
   a.remove();
 }
 
+// ---------------------------------------------------------------- resizable inbox
+const LIST_W_DEFAULT = 420;
+const clampListWidth = (w, total = window.innerWidth) => Math.round(Math.max(300, Math.min(w, Math.max(300, total - 420))));
+function listWidth() {
+  const saved = Number(localStorage.getItem('bm.listWidth'));
+  return clampListWidth(saved || LIST_W_DEFAULT);
+}
+function setListWidth(split, w, save = true) {
+  const total = split.getBoundingClientRect().width;
+  const v = clampListWidth(w, total);
+  split.style.setProperty('--list-w', `${v}px`);
+  if (save) localStorage.setItem('bm.listWidth', String(v));
+}
+document.addEventListener('pointerdown', (e) => {
+  const bar = e.target.closest?.('[data-splitter]');
+  if (!bar || e.button !== 0) return;
+  e.preventDefault();
+  const split = bar.parentElement;
+  const left = split.getBoundingClientRect().left;
+  split.classList.add('resizing');
+  bar.setPointerCapture(e.pointerId);
+  const move = (ev) => setListWidth(split, ev.clientX - left - 4, false);
+  const up = (ev) => {
+    setListWidth(split, ev.clientX - left - 4);
+    split.classList.remove('resizing');
+    bar.removeEventListener('pointermove', move);
+    bar.removeEventListener('pointerup', up);
+    bar.removeEventListener('pointercancel', up);
+  };
+  bar.addEventListener('pointermove', move);
+  bar.addEventListener('pointerup', up);
+  bar.addEventListener('pointercancel', up);
+});
+document.addEventListener('dblclick', (e) => {
+  const bar = e.target.closest?.('[data-splitter]');
+  if (bar) setListWidth(bar.parentElement, LIST_W_DEFAULT);
+});
+document.addEventListener('keydown', (e) => {
+  const bar = e.target.closest?.('[data-splitter]');
+  if (!bar || !['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key)) return;
+  e.preventDefault();
+  const cur = bar.previousElementSibling.getBoundingClientRect().width;
+  setListWidth(bar.parentElement, e.key === 'Home' ? LIST_W_DEFAULT : cur + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 80 : 24));
+});
+// Remember which AI service is open in Settings across redraws.
+document.addEventListener('toggle', (e) => {
+  const item = e.target.closest?.('[data-ai-item]');
+  if (!item) return;
+  if (item.open) S.ui.aiOpen = item.dataset.aiItem;
+  else if (S.ui.aiOpen === item.dataset.aiItem) S.ui.aiOpen = '';
+}, true);
+
 document.addEventListener('click', async (e) => {
   const t = e.target.closest('[data-go],[data-open],[data-view],[data-cat],[data-action],[data-theme-mode],[data-ai-provider],[data-backdrop]');
   if (!t) return;
@@ -732,7 +851,6 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.view) { S.ui.view = t.dataset.view; S.ui.category = null; render(); return; }
   if (t.dataset.cat !== undefined) { S.ui.category = t.dataset.cat || null; render(); return; }
   if (t.dataset.themeMode) { applyTheme(t.dataset.themeMode); await saveSetting({ themeMode: t.dataset.themeMode }); render(); return; }
-  if (t.dataset.aiProvider) { await saveSetting({ aiProvider: t.dataset.aiProvider }); render(); return; }
 
   const { key, id } = t.dataset;
   switch (t.dataset.action) {
@@ -745,6 +863,15 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'toggle-group': S.ui.group = !S.ui.group; render(); break;
+    case 'ai-key-remove': {
+      const provider = t.dataset.provider;
+      if (!confirm(`Remove your ${providerName(provider)} key?`)) break;
+      S.state.settings = await api('/api/secrets', { method: 'PUT', body: { aiKey: { provider, key: '' } } }).catch((err) => { toast(err.message, true); return S.state.settings; });
+      if (S.aiModels) delete S.aiModels[provider];
+      render();
+      break;
+    }
+    case 'ai-models-reload': if (S.aiModels) delete S.aiModels[t.dataset.provider]; render(); break;
     case 'interested': {
       try {
         const m = await api(`/api/mails/${enc(key)}/interested`, { method: 'POST' });
@@ -759,7 +886,7 @@ document.addEventListener('click', async (e) => {
       try {
         const r = await api(`/api/mails/${enc(key)}/pickup`, { method: 'POST' });
         if (r.savedZipError) toast(r.savedZipError, true);
-        toast(`${S.state.settings.aiProvider === 'anthropic' ? 'Claude' : 'Gemini'} is writing your draft.`);
+        toast(`${providerName(S.state.settings.aiProvider)} is writing your draft.`);
         go(`#/article/${enc(r.articleId)}`);
       } catch (err) { toast(err.message, true); }
       break;
@@ -863,6 +990,23 @@ document.addEventListener('change', async (e) => {
     await api(`/api/mails/${enc(t.dataset.key)}/category`, { method: 'POST', body: { category: t.value } }).catch((err) => toast(err.message, true));
     return;
   }
+  if (t.dataset.aiPick) {
+    const patch = { [t.dataset.aiPick]: t.value };
+    if (t.dataset.aiPick === 'aiProvider') {
+      if (S.state.settings.aiBackup === t.value) patch.aiBackup = '';
+      S.ui.aiOpen = t.value;
+    }
+    await saveSetting(patch);
+    render();
+    return;
+  }
+  if (t.dataset.aiModel) { await saveSetting({ aiModels: { [t.dataset.aiModel]: t.value } }); return; }
+  if (t.dataset.aiUrl) {
+    await saveSetting({ aiBaseUrls: { [t.dataset.aiUrl]: t.value } });
+    if (S.aiModels) delete S.aiModels[t.dataset.aiUrl];
+    render();
+    return;
+  }
   if (t.dataset.setting) {
     const name = t.dataset.setting;
     let value = t.type === 'checkbox' ? t.checked : t.value;
@@ -922,9 +1066,24 @@ document.addEventListener('submit', async (e) => {
       case 'secret':
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>'; }
         S.state.settings = await api('/api/secrets', { method: 'PUT', body: { [f.dataset.secret]: data.value } }).finally(() => { if (btn) { btn.disabled = false; btn.textContent = 'Save'; } });
-        if (f.dataset.secret === 'geminiKey') S.geminiModels = null;
         toast('Saved.');
         render();
+        break;
+      case 'ai-key': {
+        const provider = f.dataset.provider;
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>'; }
+        S.state.settings = await api('/api/secrets', { method: 'PUT', body: { aiKey: { provider, key: data.value } } }).finally(() => { if (btn) { btn.disabled = false; btn.textContent = 'Save'; } });
+        if (S.aiModels) delete S.aiModels[provider];
+        S.ui.aiOpen = provider;
+        toast('Key checked and saved.');
+        render();
+        break;
+      }
+      case 'ollama-pull':
+        S.ollamaPull = { model: data.model, status: 'Starting download…' };
+        S.ui.aiOpen = 'ollama';
+        render();
+        await api('/api/ai/ollama/pull', { method: 'POST', body: { model: data.model } }).catch((err) => { S.ollamaPull = null; render(); throw err; });
         break;
       case 'picker-path':
         await pickerGo(data.path);

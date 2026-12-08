@@ -29,6 +29,18 @@ services:
       # BREEZEMAIL_RESET_LOGIN: "true"     # forgot your login? set, redeploy, create a new one, then remove
       # TRUST_PROXY: "true"     # when running behind a reverse proxy with HTTPS
 
+  # Optional: an AI that runs on your own server (free, private, never busy).
+  # Uncomment this and the ollama volume below, redeploy, then choose
+  # "Ollama (on your server)" in Settings → AI writer and download a model.
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: ollama
+  #   restart: unless-stopped
+  #   volumes:
+  #     - ollama:/root/.ollama
+
 volumes:
   breezemail-data:
     name: breezemail-data
+  # ollama:
+  #   name: ollama
