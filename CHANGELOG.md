@@ -3,6 +3,14 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.8.0] - 2026-12-08
+
+- Send articles straight to WordPress. Connect your site in Settings → WordPress with an Application Password, then press Send to WordPress on any finished article.
+- Posts go in as drafts by default (or pending review, or published straight away), in the category you choose, with a press kit image as the featured image. BreezeMail suggests the key art; you can pick another or none.
+- Already sent? The button becomes Update on WordPress and replaces that same post, and Edit in WordPress opens it in your dashboard.
+- Notes such as [Martin: add your first impressions here] are highlighted in the WordPress editor so you don't miss them.
+- The article toolbar fits better on phones.
+
 ## [0.7.0] - 2026-12-08
 
 - AI writing no longer fails when Gemini is busy: BreezeMail retries, then switches to another free Gemini model by itself.

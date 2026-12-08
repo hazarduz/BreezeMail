@@ -14,6 +14,7 @@ import * as core from './core.js';
 import { listModels } from './gemini.js';
 import { PROVIDERS, providerReady, listProviderModels } from './writer.js';
 import { pullOllamaModel } from './openai-compat.js';
+import { testWordPress, listCategories, normaliseSiteUrl } from './wordpress.js';
 import { browse, makeFolder, checkWritableFolder } from './folders.js';
 
 const app = express();
@@ -103,7 +104,7 @@ const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => re
 // ---------- state ----------
 function publicSettings() {
   const s = getSettings();
-  return { ...s, hasAnthropicKey: !!core.getSecret('anthropic'), hasGeminiKey: !!core.getSecret('gemini'), aiKeys: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, !!core.getSecret(p)])), aiProviders: PROVIDERS, hasGithubToken: !!core.getSecret('github'), loginEmail: loginEmail(), updateMode: config.updateMode };
+  return { ...s, hasAnthropicKey: !!core.getSecret('anthropic'), hasGeminiKey: !!core.getSecret('gemini'), aiKeys: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, !!core.getSecret(p)])), aiProviders: PROVIDERS, hasGithubToken: !!core.getSecret('github'), hasWpPassword: !!core.getSecret('wordpress'), loginEmail: loginEmail(), updateMode: config.updateMode };
 }
 app.get('/api/state', (req, res) => {
   res.json({
@@ -237,7 +238,7 @@ app.post('/api/articles/:id/regenerate', wrap(async (req, res) => {
 
 // ---------- settings ----------
 const EDITABLE = ['themeMode', 'daysToScan', 'unreadOnly', 'maxPerAccount', 'scanIntervalMinutes', 'authorName', 'siteName',
-  'styleFeedUrl', 'styleNotes', 'updateRepo', 'autoCheckUpdates', 'autoZipToDevice', 'styleSamples', 'aiProvider', 'aiBackup', 'aiModels', 'aiBaseUrls', 'geminiModel', 'serverZipFolder'];
+  'styleFeedUrl', 'styleNotes', 'updateRepo', 'autoCheckUpdates', 'autoZipToDevice', 'styleSamples', 'aiProvider', 'aiBackup', 'aiModels', 'aiBaseUrls', 'geminiModel', 'serverZipFolder', 'wpStatus', 'wpCategory', 'wpFeaturedImage'];
 app.put('/api/settings', wrap(async (req, res) => {
   const patch = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => EDITABLE.includes(k)));
   if (patch.serverZipFolder) patch.serverZipFolder = checkWritableFolder(patch.serverZipFolder);
@@ -312,6 +313,30 @@ app.post('/api/ai/ollama/pull', wrap(async (req, res) => {
     .finally(() => { pulling = null; });
   res.json({ ok: true });
 }));
+// ---------- WordPress ----------
+// Saves the site, username and application password together, after checking they work.
+app.put('/api/wordpress', wrap(async (req, res) => {
+  const b = req.body || {};
+  if (b.disconnect) {
+    saveSettings({ wpUrl: '', wpUser: '', wpCategory: 0 });
+    core.setSecret('wordpress', '');
+    core.bus.emit('event', { type: 'changed', what: 'settings' });
+    return res.json({ settings: publicSettings() });
+  }
+  const url = normaliseSiteUrl(b.url);
+  const user = String(b.user || '').trim();
+  const password = String(b.password || '').trim() || core.getSecret('wordpress');
+  if (!url || !user || !password) throw new Error('Enter your site address, WordPress username and an application password.');
+  const who = await testWordPress({ url, user, password });
+  saveSettings({ wpUrl: url, wpUser: user });
+  core.setSecret('wordpress', password);
+  core.bus.emit('event', { type: 'changed', what: 'settings' });
+  res.json({ settings: publicSettings(), ...who });
+}));
+app.get('/api/wordpress/test', wrap(async (req, res) => res.json(await testWordPress(core.wpConn()))));
+app.get('/api/wordpress/categories', wrap(async (req, res) => res.json({ categories: await listCategories(core.wpConn()) })));
+app.get('/api/articles/:id/wordpress-images', (req, res) => res.json(core.articleImages(req.params.id)));
+app.post('/api/articles/:id/wordpress', wrap(async (req, res) => res.json(await core.sendToWordPress(req.params.id, req.body || {}))));
 app.post('/api/style/fetch', wrap(async (req, res) => res.json({ count: await core.refreshStyleSamples() })));
 
 // ---------- updates ----------

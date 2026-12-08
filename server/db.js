@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS articles (
   title TEXT, body TEXT, state TEXT, error TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 `);
+// Columns added in later versions.
+for (const [table, col, type] of [['articles', 'wp_id', 'INTEGER'], ['articles', 'wp_link', 'TEXT'], ['articles', 'wp_edit_link', 'TEXT'], ['articles', 'wp_status', 'TEXT'], ['articles', 'wp_sent_at', 'TEXT']]) {
+  const has = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
+  if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+}
 // Anything left "writing" from a previous run was interrupted.
 db.prepare(`UPDATE articles SET state='failed', error='Interrupted by a restart. Tap regenerate.' WHERE state='writing'`).run();
 
@@ -60,6 +65,11 @@ export const DEFAULT_SETTINGS = {
   updateRepo: config.defaultRepo,
   autoCheckUpdates: true,
   autoZipToDevice: true,
+  wpUrl: '', // WordPress site, e.g. https://www.controllernerds.co.uk
+  wpUser: '', // WordPress username (the Application Password is a secret)
+  wpStatus: 'draft', // what "Send to WordPress" creates: draft, pending (review) or publish
+  wpCategory: 0, // default category id (0 = WordPress's default)
+  wpFeaturedImage: true, // upload a press kit image as the featured image
   serverZipFolder: '', // '' = off; otherwise a folder on the server to save press kit zips into
 };
 

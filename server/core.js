@@ -9,6 +9,7 @@ import { decrypt, encrypt } from './crypto.js';
 import { scanAccount, fetchFull, markRead, buildMail } from './mail.js';
 import { downloadAssets } from './downloader.js';
 import { writeArticle, splitTitle, aiProvider } from './writer.js';
+import { sendPost, pickFeaturedImage, UPLOADABLE } from './wordpress.js';
 import { fetchStyleSamples } from './style.js';
 
 /** Live events for connected browsers (SSE). */
@@ -200,6 +201,44 @@ export async function pickUp(key) {
   updateMail(key, { status: 'pickedUp' });
   const art = startArticle(key);
   return { mail: getMail(key), articleId: art, ...zip };
+}
+
+// ---------- WordPress ----------
+export const wpConn = () => {
+  const s = getSettings();
+  return { url: s.wpUrl, user: s.wpUser, password: getSecret('wordpress') };
+};
+
+/** Images from the email's press kit that could be the featured image, best guess first. */
+export function articleImages(articleId) {
+  const a = getArticle(articleId);
+  const mail = a && getMail(a.mail_key);
+  if (!mail?.downloadFolder) return { images: [], suggested: '' };
+  const dir = path.join(config.downloadsDir, mail.downloadFolder);
+  const images = mail.downloadedFiles.filter((f) => UPLOADABLE.includes(path.extname(f).toLowerCase()));
+  return { images, suggested: pickFeaturedImage(dir, images) };
+}
+
+/** Sends (or re-sends) an article to WordPress. */
+export async function sendToWordPress(articleId, { status, category, image } = {}) {
+  const a = getArticle(articleId);
+  if (!a) throw new Error('Article not found.');
+  if (a.state !== 'ready') throw Object.assign(new Error('Wait for the article to finish writing first.'), { userFacing: true });
+  const s = getSettings();
+  const mail = getMail(a.mail_key);
+  let imageFile = '';
+  if (image && mail?.downloadFolder) {
+    const dir = path.join(config.downloadsDir, mail.downloadFolder);
+    const f = path.join(dir, path.basename(String(image)));
+    if (f.startsWith(config.downloadsDir + path.sep) && fs.existsSync(f)) imageFile = f;
+  }
+  const st = ['draft', 'pending', 'publish'].includes(status) ? status : s.wpStatus || 'draft';
+  const cat = Number(category ?? s.wpCategory) || 0;
+  const r = await sendPost(wpConn(), { title: a.title, body: a.body, status: st, categories: cat ? [cat] : [], imageFile, existingId: a.wp_id });
+  db.prepare('UPDATE articles SET wp_id=?, wp_link=?, wp_edit_link=?, wp_status=?, wp_sent_at=? WHERE id=?')
+    .run(r.id, r.link, r.editLink, r.status, new Date().toISOString(), a.id);
+  changed('articles');
+  return r;
 }
 
 // ---------- articles ----------

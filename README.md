@@ -5,7 +5,7 @@ A self-hosted inbox sorter for games press. Run it in Docker on a PC, NAS or Ras
 - **Multiple accounts.** Add as many IMAP inboxes as you like (Gmail, Outlook, Yahoo, iCloud, Zoho, Fastmail and GMX presets, with auto-detect for other domains).
 - **Sorting.** Mail is grouped by sender and topic: review code or key, game demo or playtest, press release or news, event or interview invite, coverage request, newsletter, and sale or promo. You can change a category by hand.
 - **I'm interested.** Marks the email as read and downloads its attachments, press kits (Dropbox, Google Drive, OneDrive and press kit pages) and images to the server. It can also hand you everything as a one-click zip.
-- **Pick up & write.** Marks the email as read, then AI drafts a post in your voice (free with Google Gemini, Groq, OpenRouter, Cerebras or Mistral, on your own server with Ollama, or Claude if you have an Anthropic API key; if one is busy BreezeMail switches to a backup automatically), learned from your own posts on Controller Nerds. You can edit it, copy it as Markdown or plain text, or regenerate it.
+- **Pick up & write.** Marks the email as read, then AI drafts a post in your voice (free with Google Gemini, Groq, OpenRouter, Cerebras or Mistral, on your own server with Ollama, or Claude if you have an Anthropic API key; if one is busy BreezeMail switches to a backup automatically), learned from your own posts on Controller Nerds. You can edit it, copy it as Markdown or plain text, regenerate it, or send it straight to your WordPress site as a draft.
 - **Read-only.** The only change BreezeMail ever makes to your real mailbox is setting the "read" flag on an email you chose. It never deletes, moves, replies or sends. Scanning uses peek fetches, so just looking doesn't mark anything read.
 - **Themes.** Light and dark modes, or follow the system setting.
 - **Your folders.** Pick a folder on the server (for example `/mnt/DRIVE`) with a Sonarr-style folder browser, and press kit zips are saved there too.
@@ -60,6 +60,18 @@ Your data (database, encrypted secrets, downloads) lives in the Docker volume `b
 
    Then press **Fetch my posts**. BreezeMail reads your recent Controller Nerds posts so the AI can copy your voice. You can add your own style notes too.
 3. **Settings → Updates.** Nothing to do: the repository is public, so update checks need no token. (If you ever make it private again, add a GitHub token with *Contents: read-only* access to it here.)
+
+### Sending articles to WordPress
+
+**Settings → WordPress** connects your site. You need:
+
+1. Your site address, e.g. `https://www.controllernerds.co.uk`.
+2. Your WordPress username.
+3. An **Application Password**: in your WordPress dashboard go to **Users → Profile → Application Passwords**, type "BreezeMail" and press **Add New Application Password**. It is not your normal password, and you can revoke it there at any time. (WordPress only offers these on HTTPS sites, and some security plugins hide them.)
+
+Once connected, every finished article has a **Send to WordPress** button. It creates the post with your chosen status (a **draft** by default, so nothing goes live until you publish it), category, and a featured image picked from the press kit (BreezeMail suggests the key art; you can pick another or none). Bracketed notes such as *[Martin: add your first impressions here]* are highlighted so you spot them in the editor. Sent it already? The button becomes **Update on WordPress** and replaces that same post, and **Edit in WordPress** opens it in your dashboard.
+
+Your WordPress user needs to be an Author, Editor or Administrator. If BreezeMail says it got a web page instead of the API, a security plugin or firewall (e.g. Wordfence, Cloudflare) is blocking WordPress's REST API for outside apps.
 
 ### Running an AI on your own server (Ollama)
 

@@ -6,6 +6,7 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const enc = encodeURIComponent;
 
 const ICONS = {
+  send: 'M2 21l21-9L2 3v7l15 2-15 2z',
   inbox: 'M4 4h16v10h-4.5a3.5 3.5 0 0 1-7 0H4zm0 12h3.3a5.5 5.5 0 0 0 9.4 0H20v4H4z',
   spark: 'M12 2l2.2 6.3L20.5 10l-6.3 2.2L12 18.5l-2.2-6.3L3.5 10l6.3-1.7zM19 15l1 2.6 2.6 1-2.6 1L19 22l-1-2.4-2.6-1 2.6-1z',
   at: 'M12 2a10 10 0 1 0 5 18.7l-1-1.7A8 8 0 1 1 20 12v1.5a1.5 1.5 0 0 1-3 0V12a5 5 0 1 0-1.5 3.5A3.5 3.5 0 0 0 22 13.5V12A10 10 0 0 0 12 2zm0 13a3 3 0 1 1 0-6 3 3 0 0 1 0 6z',
@@ -436,15 +437,18 @@ function articlePage(id) {
   const body = live?.body ?? a.body;
   const writing = a.state === 'writing';
   return `<div class="page" data-scroll="article"><div class="page-inner" style="max-width:760px">
-    <div class="row" style="margin-bottom:14px">
+    <div class="row article-bar" style="margin-bottom:14px">
       <button class="btn btn-text" data-go="#/articles" style="margin-left:-10px">${icon('back', 18)} Articles</button><span class="grow"></span>
       ${!writing && !S.ui.editing ? `<button class="icon-btn" title="Edit" data-action="edit-article">${icon('edit')}</button>` : ''}
       <button class="icon-btn" title="Copy as Markdown" data-action="copy-md" data-id="${esc(a.id)}">${icon('copy')}</button>
       <button class="icon-btn" title="Copy as plain text" data-action="copy-txt" data-id="${esc(a.id)}">${icon('news')}</button>
       ${!writing ? `<button class="icon-btn" title="Regenerate" data-action="regen" data-id="${esc(a.id)}">${icon('refresh')}</button>` : ''}
+      ${a.state === 'ready' && S.state.settings.wpUrl && S.state.settings.hasWpPassword && !S.ui.editing ? `<button class="btn btn-primary wp-btn" data-action="wp-send" data-id="${esc(a.id)}">${icon('send', 18)} ${a.wp_id ? 'Update on WordPress' : 'Send to WordPress'}</button>` : ''}
       <button class="icon-btn" title="View source email" data-go="#/mail/${enc(a.mail_key)}">${icon('mail')}</button>
       <button class="icon-btn" title="Delete" data-action="delete-article" data-id="${esc(a.id)}">${icon('trash')}</button>
     </div>
+    ${a.wp_id ? `<div class="card pad row wrap wp-sent" style="margin-bottom:16px">${icon('done', 18)}<span class="grow small">Sent to WordPress as <b>${esc({ draft: 'a draft', pending: 'pending review', publish: 'a published post', future: 'a scheduled post', private: 'a private post' }[a.wp_status] || a.wp_status || 'a draft')}</b>${a.wp_sent_at ? ` · ${esc(new Date(a.wp_sent_at).toLocaleString())}` : ''}</span>
+      <a class="btn btn-tonal" href="${esc(a.wp_edit_link)}" target="_blank" rel="noopener">${icon('edit', 18)} Edit in WordPress</a>${a.wp_status === 'publish' && a.wp_link ? `<a class="btn btn-ghost" href="${esc(a.wp_link)}" target="_blank" rel="noopener">${icon('open', 18)} View</a>` : ''}</div>` : ''}
     ${writing ? `<div class="progress" style="margin-bottom:10px"><div></div></div><div class="small muted ${S.notes[a.id] ? '' : 'hidden'}" data-live-note="${esc(a.id)}" style="margin-bottom:14px">${esc(S.notes[a.id] || '')}</div>` : ''}
     ${a.state === 'failed' ? `<div class="card pad" style="border-color:var(--danger);margin-bottom:16px"><div class="row"><span class="grow" style="color:var(--danger)">${esc(a.error || 'Something went wrong')}</span><button class="btn btn-tonal" data-action="regen" data-id="${esc(a.id)}">Retry</button></div></div>` : ''}
     ${S.ui.editing ? `<form class="stack" data-form="article" data-id="${esc(a.id)}">
@@ -539,6 +543,8 @@ ${aiWriterSettings(s)}
       <label class="field">Extra style notes (optional)<textarea class="input" data-setting="styleNotes" placeholder="e.g. I always open with a one-line hook and sign off with “Stay nerdy!”">${esc(s.styleNotes)}</textarea></label>
     </div>
 
+    ${wordpressSettings(s)}
+
     <div class="card pad stack"><div class="section-title" style="margin:0">${icon('rocket')}Updates</div>
       <div class="row"><div class="grow"><div style="font-weight:650">BreezeMail v${esc(S.state.version)}</div><div class="muted small">Releases from github.com/${esc(s.updateRepo)} · ${s.updateMode === 'docker' ? 'one-click updates on' : s.updateMode === 'git' ? 'updates from git' : 'update by redeploying (add the Docker socket volume for one-click updates)'}</div></div>
         <button class="btn btn-tonal" data-action="check-update">Check now</button></div>
@@ -630,6 +636,104 @@ function ollamaPull() {
       <button class="btn btn-tonal" ${busy ? 'disabled' : ''}>${busy ? '<span class="spinner"></span>' : icon('download', 18)} Download model</button></form>
     ${pl ? `<div class="small ${pl.error ? '' : 'muted'}" data-ollama-status style="${pl.error ? 'color:var(--danger)' : ''}">${esc(pl.model)}: ${esc(pl.status)}</div>` : ''}
     <p class="muted small" style="margin:0">Suggestions: <b>llama3.2:3b</b> (2 GB, fine on most servers), <b>gemma3:4b</b> (3 GB) or <b>qwen3:8b</b> (5 GB, writes better, needs 8 GB+ RAM). Browse more at ollama.com/library.</p>`;
+}
+
+// ---------------------------------------------------------------- WordPress
+let wpCatsLoad = null;
+function loadWpCategories(force) {
+  if (S.wpCats && S.wpCats !== 'loading' && !force) return Promise.resolve();
+  if (S.wpCats === 'loading' && wpCatsLoad) return wpCatsLoad;
+  S.wpCats = 'loading';
+  return (wpCatsLoad = api('/api/wordpress/categories')
+    .then((r) => { S.wpCats = r.categories; })
+    .catch((e) => { S.wpCats = { error: e.message }; })
+    .finally(() => safeRender()));
+}
+function wpCategoryOptions(selected) {
+  const cats = Array.isArray(S.wpCats) ? S.wpCats : [];
+  const byParent = (pid, depth) => cats.filter((c) => (c.parent || 0) === pid).flatMap((c) => [
+    `<option value="${c.id}" ${Number(selected) === c.id ? 'selected' : ''}>${'— '.repeat(depth)}${esc(c.name)}</option>`, ...byParent(c.id, depth + 1)]);
+  const known = new Set(cats.map((c) => c.id));
+  const orphans = cats.filter((c) => c.parent && !known.has(c.parent)).map((c) => `<option value="${c.id}" ${Number(selected) === c.id ? 'selected' : ''}>${esc(c.name)}</option>`);
+  return `<option value="0">Site default</option>${byParent(0, 0).join('')}${orphans.join('')}`;
+}
+const WP_STATUSES = [['draft', 'Draft (you publish it yourself)'], ['pending', 'Pending review'], ['publish', 'Published straight away']];
+
+function wordpressSettings(s) {
+  const connected = s.wpUrl && s.wpUser && s.hasWpPassword;
+  if (!connected) {
+    return `<div class="card pad stack"><div class="section-title" style="margin:0">${icon('send')}WordPress</div>
+      <p class="muted small" style="margin:0">Connect your site and finished articles get a <b>Send to WordPress</b> button, which creates the post (as a draft by default) with a press kit image as its featured image.</p>
+      <form class="stack" data-form="wordpress">
+        <label class="field">Site address<input class="input" name="url" value="${esc(s.wpUrl || '')}" placeholder="https://www.controllernerds.co.uk" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+        <label class="field">WordPress username<input class="input" name="user" value="${esc(s.wpUser || '')}" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+        <label class="field">Application password<input class="input" name="password" type="password" autocomplete="off" placeholder="${s.hasWpPassword ? 'Saved. Enter a new one to replace it' : 'xxxx xxxx xxxx xxxx xxxx xxxx'}" ${s.hasWpPassword ? '' : 'required'}></label>
+        <div><button class="btn btn-primary">Connect</button></div>
+      </form>
+      <details class="small"><summary style="cursor:pointer;font-weight:700">How do I get an application password?</summary>
+        <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.6">
+          <li>Log in to your WordPress dashboard and open <b>Users → Profile</b>.</li>
+          <li>Scroll to <b>Application Passwords</b>, type “BreezeMail” as the name and press <b>Add New Application Password</b>.</li>
+          <li>Copy the password it shows (spaces are fine) and paste it above. It isn't your normal password, and you can revoke it there any time.</li>
+        </ol>
+        <p class="muted" style="margin:8px 0 0">No Application Passwords section? Your site needs HTTPS, and a security plugin may have hidden it.</p></details>
+    </div>`;
+  }
+  loadWpCategories();
+  const catErr = S.wpCats?.error;
+  return `<div class="card pad stack"><div class="section-title" style="margin:0">${icon('send')}WordPress</div>
+    <div class="row"><div class="grow"><div style="font-weight:650">Connected to ${esc(s.wpUrl.replace(/^https?:\/\//, ''))}</div><div class="muted small">as ${esc(s.wpUser)}</div></div>
+      <button class="btn btn-ghost" data-action="wp-test">Test</button><button class="btn btn-ghost" data-action="wp-disconnect">Disconnect</button></div>
+    <div class="row wrap">
+      <label class="field grow">Send articles as<select class="input" data-setting="wpStatus">${WP_STATUSES.map(([v, l]) => `<option value="${v}" ${s.wpStatus === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="field grow">Category<select class="input" data-setting="wpCategory" ${S.wpCats === 'loading' ? 'disabled' : ''}>${wpCategoryOptions(s.wpCategory)}</select></label>
+    </div>
+    ${catErr ? `<p class="small" style="margin:0;color:var(--danger)">${esc(catErr)} <button class="btn btn-text" data-action="wp-cats-reload">Try again</button></p>` : ''}
+    <div class="row"><div class="grow"><div style="font-weight:650">Use a press kit image as the featured image</div><div class="muted small">You can pick a different one, or none, each time you send.</div></div>${toggle('wpFeaturedImage', s.wpFeaturedImage)}</div>
+  </div>`;
+}
+
+async function openSendToWordPress(id) {
+  const a = S.articles.find((x) => x.id === id);
+  if (!a) return;
+  const s = S.state.settings;
+  const cats = loadWpCategories();
+  S.wpSend = { id, loading: true, status: a.wp_id ? (a.wp_status === 'publish' ? 'publish' : a.wp_status || s.wpStatus) : s.wpStatus, category: s.wpCategory, image: '' };
+  renderSendModal();
+  try {
+    const [r] = await Promise.all([api(`/api/articles/${enc(id)}/wordpress-images`), cats]);
+    Object.assign(S.wpSend, { images: r.images, image: s.wpFeaturedImage ? r.suggested : '', loading: false });
+  } catch (e) {
+    Object.assign(S.wpSend, { images: [], loading: false });
+  }
+  renderSendModal();
+}
+function renderSendModal() {
+  const w = S.wpSend;
+  if (!w) return;
+  const a = S.articles.find((x) => x.id === w.id);
+  const imgUrl = (f) => `/api/mails/${enc(a.mail_key)}/files/${enc(f)}`;
+  const resend = !!a.wp_id;
+  modal(`<form class="modal-form" data-form="wp-send"><div class="modal-body stack">
+    <h2 style="font-size:21px">${resend ? 'Update on WordPress' : 'Send to WordPress'}</h2>
+    <div class="muted small">${resend ? `Replaces the post you sent before (${esc(a.wp_status || 'draft')}) with this version of the article.` : `Creates a new post on ${esc(S.state.settings.wpUrl.replace(/^https?:\/\//, ''))}.`}</div>
+    <div class="row wrap">
+      <label class="field grow">Status<select class="input" name="status">${WP_STATUSES.map(([v, l]) => `<option value="${v}" ${w.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="field grow">Category<select class="input" name="category">${wpCategoryOptions(w.category)}</select></label>
+    </div>
+    <div class="field">Featured image${resend ? ' <span class="muted small">(choose “None” to keep the current one)</span>' : ''}</div>
+    ${S.wpCats?.error ? `<div class="small" style="color:var(--danger)">${esc(S.wpCats.error)}</div>` : ''}
+    ${w.loading ? '<div class="muted small"><span class="spinner"></span> Loading press kit images…</div>' : `
+    <div class="wp-images">
+      <label class="wp-image none"><input type="radio" name="image" value="" ${!w.image ? 'checked' : ''}><span>None</span></label>
+      ${w.images.map((f) => `<label class="wp-image" title="${esc(f)}"><input type="radio" name="image" value="${esc(f)}" ${w.image === f ? 'checked' : ''}><img src="${imgUrl(f)}" alt="" loading="lazy"></label>`).join('')}
+    </div>
+    ${!w.images.length ? '<div class="muted small">No images were downloaded for this email. Use “I\'m interested” on the email to grab its press kit.</div>' : ''}`}
+    </div>
+    <div class="modal-foot account-foot"><div id="wp-error" class="small" role="alert"></div>
+      <div class="row" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+      <button type="submit" class="btn btn-primary">${icon('send', 18)} ${resend ? 'Update post' : 'Send'}</button></div></div>
+  </form>`);
 }
 
 // ---------------------------------------------------------------- folder picker (server-side folders)
@@ -871,6 +975,17 @@ document.addEventListener('click', async (e) => {
       render();
       break;
     }
+    case 'wp-send': openSendToWordPress(id); break;
+    case 'wp-cats-reload': loadWpCategories(true); break;
+    case 'wp-test':
+      try { const r = await api('/api/wordpress/test'); toast(`Connected as ${r.name}.${r.canPublish ? '' : ' This user can only submit posts for review.'}`); } catch (err) { toast(err.message, true); }
+      break;
+    case 'wp-disconnect':
+      if (!confirm('Disconnect WordPress? You can revoke the application password in WordPress too.')) break;
+      S.state.settings = (await api('/api/wordpress', { method: 'PUT', body: { disconnect: true } })).settings;
+      S.wpCats = null;
+      render();
+      break;
     case 'ai-models-reload': if (S.aiModels) delete S.aiModels[t.dataset.provider]; render(); break;
     case 'interested': {
       try {
@@ -1010,7 +1125,7 @@ document.addEventListener('change', async (e) => {
   if (t.dataset.setting) {
     const name = t.dataset.setting;
     let value = t.type === 'checkbox' ? t.checked : t.value;
-    if (['daysToScan', 'maxPerAccount', 'scanIntervalMinutes'].includes(name)) value = Number(value);
+    if (['daysToScan', 'maxPerAccount', 'scanIntervalMinutes', 'wpCategory'].includes(name)) value = Number(value);
     await saveSetting({ [name]: value });
   }
 });
@@ -1077,6 +1192,33 @@ document.addEventListener('submit', async (e) => {
         S.ui.aiOpen = provider;
         toast('Key checked and saved.');
         render();
+        break;
+      }
+      case 'wordpress': {
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Checking…'; }
+        const r = await api('/api/wordpress', { method: 'PUT', body: data }).finally(() => { if (btn) { btn.disabled = false; btn.textContent = 'Connect'; } });
+        S.state.settings = r.settings;
+        S.wpCats = null;
+        toast(`Connected to WordPress as ${r.name}.`);
+        render();
+        break;
+      }
+      case 'wp-send': {
+        const id = S.wpSend.id;
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Sending…'; }
+        $('#wp-error').textContent = '';
+        try {
+          const r = await api(`/api/articles/${enc(id)}/wordpress`, { method: 'POST', body: { status: data.status, category: Number(data.category) || 0, image: data.image || '' } });
+          closeModal();
+          S.wpSend = null;
+          toast(r.status === 'publish' ? 'Published on WordPress.' : 'Sent to WordPress.');
+          if (r.imageError) toast(r.imageError, true);
+          S.articles = await api('/api/articles');
+          render();
+        } catch (err) {
+          $('#wp-error').textContent = err.message;
+          if (btn) { btn.disabled = false; btn.innerHTML = `${icon('send', 18)} Try again`; }
+        }
         break;
       }
       case 'ollama-pull':
