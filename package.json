@@ -1,6 +1,6 @@
 {
   "name": "breezemail",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "private": true,
   "description": "Self-hosted email triage for games media: sorts PR mail by topic, grabs press kits, drafts articles in your voice.",
   "type": "module",

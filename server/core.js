@@ -301,6 +301,8 @@ export function startArticle(mailKey) {
 
 export async function refreshStyleSamples() {
   const s = getSettings();
+  if (!s.styleFeedUrl?.trim()) throw Object.assign(new Error("Enter your site's feed address first (e.g. https://www.yourwpsite.com/feed/)."), { userFacing: true });
+  if (!s.authorName?.trim()) throw Object.assign(new Error('Enter your name first, so BreezeMail can find your posts.'), { userFacing: true });
   const samples = await fetchStyleSamples({ feedUrl: s.styleFeedUrl, author: s.authorName });
   if (samples.length) {
     setSetting('app', { ...getSettings(), styleSamples: samples });

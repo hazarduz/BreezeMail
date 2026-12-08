@@ -15,7 +15,9 @@ const ANGLES = {
   other: 'Write it up as a news story if there is a story here.',
 };
 
-export function systemPrompt(s) {
+export function systemPrompt(settings) {
+  const s = { ...settings, authorName: settings.authorName?.trim() || 'a games writer', siteName: settings.siteName?.trim() || 'their website' };
+  const first = settings.authorName?.trim().split(' ')[0] || 'Author';
   const lines = [
     `You are ghost-writing for ${s.authorName}, who writes for ${s.siteName}, a UK video games website.`,
     `You turn PR emails (press releases, review code notices, demo announcements, event invites) into a draft post that ${s.authorName} will lightly edit and publish under their own name.`,
@@ -26,7 +28,7 @@ export function systemPrompt(s) {
     `- Mix short punchy sentences with longer ones. Use contractions. First person ("I", "we here at ${s.siteName}") where it fits the samples.`,
     '- Rewrite the PR language in your own words. Quote the press release only when a quote is genuinely good, and attribute it.',
     '- Never invent facts: prices, dates, platforms, features and names must come from the email. If something important is missing, leave it out rather than guess.',
-    `- Never claim ${s.authorName} has played or seen something unless the email says so. Where personal hands-on impressions would naturally go, leave a short bracketed note such as [${s.authorName.split(' ')[0]}: add your first impressions here].`,
+    `- Never claim ${s.authorName} has played or seen something unless the email says so. Where personal hands-on impressions would naturally go, leave a short bracketed note such as [${first}: add your first impressions here].`,
     '- Avoid tell-tale AI phrasing: no "in the ever-evolving world of", "delve", "testament to", "tapestry", "embark", "whether you\'re a seasoned veteran or a newcomer", "buckle up", "game-changer", "in conclusion", "overall,". Avoid stacks of three adjectives, avoid em dashes (use commas, full stops or brackets instead), and avoid ending on a rhetorical question unless the samples do it.',
     '- No hashtags, no emoji, no bullet-point listicles unless the content truly is a list (e.g. platforms or specs).',
     '',

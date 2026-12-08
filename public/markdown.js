@@ -40,7 +40,7 @@ export function markdownToPlain(md = '') {
   return md.replace(/^#+\s*/gm, '').replace(/\*\*|__/g, '').replace(/(^|\s)[*_]([^*_]+)[*_]/g, '$1$2').replace(/^\s*[-*]\s/gm, '• ').replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1 ($2)');
 }
 
-/** Post HTML for WordPress: "##" stays an h2, links open normally, "[Martin: …]" notes are highlighted. */
+/** Post HTML for WordPress: "##" stays an h2, links open normally, "[Name: …]" notes are highlighted. */
 export function markdownToPostHtml(md = '') {
   return renderMarkdown(md)
     .replace(/<span class="placeholder-note">([\s\S]*?)<\/span>/g, '<mark>$1</mark>')

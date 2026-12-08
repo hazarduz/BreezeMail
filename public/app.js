@@ -458,7 +458,7 @@ function articlePage(id) {
         <div class="row"><button class="btn btn-primary" type="submit">Save</button><button class="btn btn-ghost" type="button" data-action="cancel-edit">Cancel</button></div>
       </form>`
       : `<h1 class="article-head" data-live-title="${esc(a.id)}">${esc(title)}</h1>
-         <div class="small" style="color:var(--brand);font-weight:700;margin:10px 0 22px">By ${esc(S.state.settings.authorName)} · draft</div>
+         <div class="small" style="color:var(--brand);font-weight:700;margin:10px 0 22px">${S.state.settings.authorName ? `By ${esc(S.state.settings.authorName)} · draft` : 'Draft'}</div>
          <div class="prose" data-live-article="${esc(a.id)}">${renderMarkdown(body || (writing ? '_Thinking about the angle…_' : ''))}</div>`}
   </div></div>`;
 }
@@ -535,9 +535,9 @@ function settingsPage() {
 
     <div class="card pad stack"><div class="section-title" style="margin:0">${icon('spark')}AI writer</div>
 ${aiWriterSettings(s)}
-      <div class="row wrap"><label class="field grow">Your name<input class="input" value="${esc(s.authorName)}" data-setting="authorName"></label>
-        <label class="field grow">Site<input class="input" value="${esc(s.siteName)}" data-setting="siteName"></label></div>
-      <label class="field">Your site feed (to learn your writing style)<input class="input" value="${esc(s.styleFeedUrl)}" data-setting="styleFeedUrl"></label>
+      <div class="row wrap"><label class="field grow">Your name<input class="input" value="${esc(s.authorName)}" data-setting="authorName" placeholder="e.g. Alex Smith"></label>
+        <label class="field grow">Site<input class="input" value="${esc(s.siteName)}" data-setting="siteName" placeholder="e.g. Your Games Site"></label></div>
+      <label class="field">Your site feed (to learn your writing style)<input class="input" value="${esc(s.styleFeedUrl)}" data-setting="styleFeedUrl" placeholder="https://www.yourwpsite.com/feed/" autocapitalize="off" spellcheck="false"></label>
       <div class="row wrap"><span class="grow small">${s.styleSamples.length ? `<b>${s.styleSamples.length}</b> of your posts loaded as style samples.` : 'No style samples yet.'}</span>
         <button class="btn btn-tonal" data-action="fetch-style">${icon('download', 18)} Fetch my posts</button>
         ${s.styleSamples.length ? '<button class="btn btn-text" data-action="view-style">View</button>' : ''}</div>
@@ -668,7 +668,7 @@ function wordpressSettings(s) {
     if (!pend) {
       return `${head}
       <p class="muted small" style="margin:0">Connect your site and finished articles get a <b>Send to WordPress</b> button, which creates the post (as a draft by default) with a press kit image as its featured image.</p>
-      <form class="row wrap" data-form="wp-discover"><input class="input grow" name="url" value="${esc(s.wpUrl || '')}" placeholder="https://www.controllernerds.co.uk" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-label="Site address"><button class="btn btn-primary">Connect</button></form>
+      <form class="row wrap" data-form="wp-discover"><input class="input grow" name="url" value="${esc(s.wpUrl || '')}" placeholder="https://www.yourwpsite.com" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-label="Site address"><button class="btn btn-primary">Connect</button></form>
       <p class="muted small" style="margin:0">You'll be asked to log in to WordPress the way you normally do (Google sign-in is fine) and approve BreezeMail. No password to make up.</p>
       <div><button class="btn btn-text" data-action="wp-manual" style="margin-left:-10px">I already have an application password</button></div>
     </div>`;
@@ -1126,7 +1126,7 @@ document.addEventListener('click', async (e) => {
       t.innerHTML = '<span class="spinner"></span> Fetching…';
       try {
         const r = await api('/api/style/fetch', { method: 'POST' });
-        toast(r.count ? `Loaded ${r.count} of your posts.` : `Couldn't find posts by ${S.state.settings.authorName} in that feed.`, !r.count);
+        toast(r.count ? `Loaded ${r.count} of your posts.` : `Couldn't find posts by ${S.state.settings.authorName || 'you'} in that feed.`, !r.count);
       } catch (err) { toast(err.message, true); }
       render();
       break;

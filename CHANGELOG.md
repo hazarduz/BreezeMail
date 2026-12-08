@@ -3,6 +3,11 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.8.3] - 2026-12-08
+
+- Boxes now show generic examples (like https://www.yourwpsite.com) instead of site-specific ones.
+- New installs start with your name, site name and feed address empty, ready for your own. Existing settings are kept as they are.
+
 ## [0.8.2] - 2026-12-08
 
 - If your WordPress site has app connections (Application Passwords) switched off, BreezeMail now spots which plugin is responsible (Wordfence, Solid Security, All-In-One Security, Sucuri) or whether WordPress thinks your site isn't HTTPS, and tells you the exact setting to change. Then press Check again.

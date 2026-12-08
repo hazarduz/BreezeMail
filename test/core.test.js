@@ -79,3 +79,10 @@ test('explainImapError gives plain-English reasons', async () => {
   const nf = await explainImapError(Object.assign(new Error('getaddrinfo ENOTFOUND imap.nope.test'), { code: 'ENOTFOUND' }), { ...at, imapHost: 'imap.nope.test' });
   assert.equal(nf, "Couldn't find a server called imap.nope.test.");
 });
+
+test('the writer prompt still reads well before a name and site are entered', () => {
+  const p = systemPrompt({ authorName: '', siteName: '', styleNotes: '', styleSamples: [] });
+  assert.match(p, /ghost-writing for a games writer, who writes for their website/);
+  assert.match(p, /\[Author: add your first impressions here\]/);
+  assert.doesNotMatch(p, /undefined/);
+});

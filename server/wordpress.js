@@ -13,7 +13,7 @@ export class WordPressError extends Error {
   }
 }
 
-/** "controllernerds.co.uk" → "https://controllernerds.co.uk" */
+/** "yourwpsite.com" → "https://yourwpsite.com" */
 export function normaliseSiteUrl(url) {
   let u = String(url || '').trim();
   if (!u) return '';
@@ -175,7 +175,7 @@ export async function listCategories(conn) {
 
 const decodeEntities = (s) => String(s).replace(/&amp;/g, '&').replace(/&#0?39;|&#8217;/g, '’').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 
-/** The draft's Markdown as WordPress post HTML, with "[Martin: add…]" notes highlighted so they're hard to miss. */
+/** The draft's Markdown as WordPress post HTML, with "[Name: add…]" notes highlighted so they're hard to miss. */
 export const articleHtml = (body) => markdownToPostHtml(body || '');
 
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };

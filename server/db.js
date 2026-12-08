@@ -52,9 +52,9 @@ export const DEFAULT_SETTINGS = {
   unreadOnly: true,
   maxPerAccount: 150,
   scanIntervalMinutes: 15,
-  authorName: 'Martin Hosking',
-  siteName: 'Controller Nerds',
-  styleFeedUrl: 'https://www.controllernerds.co.uk/feed/',
+  authorName: '', // your name, as it appears on your posts
+  siteName: '', // your website's name
+  styleFeedUrl: '', // e.g. https://www.yourwpsite.com/feed/
   styleNotes: '',
   styleSamples: [],
   aiProvider: 'gemini', // see PROVIDERS in writer.js
@@ -65,13 +65,20 @@ export const DEFAULT_SETTINGS = {
   updateRepo: config.defaultRepo,
   autoCheckUpdates: true,
   autoZipToDevice: true,
-  wpUrl: '', // WordPress site, e.g. https://www.controllernerds.co.uk
+  wpUrl: '', // WordPress site, e.g. https://www.yourwpsite.com
   wpUser: '', // WordPress username (the Application Password is a secret)
   wpStatus: 'draft', // what "Send to WordPress" creates: draft, pending (review) or publish
   wpCategory: 0, // default category id (0 = WordPress's default)
   wpFeaturedImage: true, // upload a press kit image as the featured image
   serverZipFolder: '', // '' = off; otherwise a folder on the server to save press kit zips into
 };
+
+// Installs from before 0.8.3 had these filled in by default; keep them for anyone who never changed them.
+{
+  const saved = getSetting('app', null);
+  const old = { authorName: 'Martin Hosking', siteName: 'Controller Nerds', styleFeedUrl: 'https://www.controllernerds.co.uk/feed/' };
+  if (saved && Object.keys(old).some((k) => !(k in saved))) setSetting('app', { ...old, ...saved });
+}
 
 export function getSettings() {
   return { ...DEFAULT_SETTINGS, ...getSetting('app', {}) };
