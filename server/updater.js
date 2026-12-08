@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { config } from './config.js';
-import { updaterToken } from './shared-token.js';
 
 const run = promisify(execFile);
 
@@ -23,6 +22,11 @@ export async function checkForUpdate({ repo, token, current = config.version }) 
   for (let page = 1; page <= 5; page++) {
     const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=100&page=${page}`, { headers, signal: AbortSignal.timeout(20000) });
     if (res.status === 404) throw new Error(`Release repo "${repo}" not found. If it's private, add a GitHub token in Settings → Updates.`);
+    if ((res.status === 403 || res.status === 429) && res.headers.get('x-ratelimit-remaining') === '0') {
+      const reset = new Date(Number(res.headers.get('x-ratelimit-reset')) * 1000);
+      const when = Number.isNaN(reset.getTime()) ? 'within the hour' : `after ${reset.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+      throw new Error(`GitHub's limit on update checks from your network was reached. Try again ${when}, or add a GitHub token in Settings → Updates.`);
+    }
     if (!res.ok) throw new Error(`GitHub returned ${res.status}`);
     const list = await res.json();
     for (const r of list) {
@@ -38,18 +42,8 @@ export async function checkForUpdate({ repo, token, current = config.version }) 
   return { current: fmt(cur), latest: newer[0] || null, changes: newer, mode: config.updateMode };
 }
 
-/** Applies the update according to UPDATE_MODE. */
+/** Applies the update when running from a git checkout. Docker installs update by redeploying. */
 export async function applyUpdate(targetVersion) {
-  if (config.updateMode === 'docker') {
-    const res = await fetch(`${config.updaterUrl}/update`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${updaterToken(config.dataDir)}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ version: targetVersion }),
-      signal: AbortSignal.timeout(30000),
-    });
-    if (!res.ok) throw new Error(`Updater: ${res.status} ${await res.text()}`);
-    return { message: 'Downloading the new version. BreezeMail will restart in a moment.' };
-  }
   if (config.updateMode === 'git') {
     await run('git', ['fetch', '--tags', 'origin'], { cwd: config.root });
     await run('git', ['checkout', '--force', `v${targetVersion}`], { cwd: config.root });
@@ -57,5 +51,5 @@ export async function applyUpdate(targetVersion) {
     setTimeout(() => process.exit(0), 500); // systemd / pm2 / docker restart policy brings us back
     return { message: 'Updated. BreezeMail is restarting.' };
   }
-  throw new Error('Automatic updates are off on this install (UPDATE_MODE=none). Pull the new image or code manually.');
+  throw new Error('Update this install by redeploying it with the latest image (see the steps in the update window).');
 }

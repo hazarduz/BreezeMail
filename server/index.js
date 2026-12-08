@@ -270,6 +270,9 @@ app.post('/api/update/apply', wrap(async (req, res) => res.json(await applyUpdat
 app.use(express.static(path.join(config.root, 'public'), { index: 'index.html', maxAge: 0 }));
 app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(config.root, 'public', 'index.html')));
 
+// Left behind by the updater container that older versions used.
+fs.rmSync(path.join(config.dataDir, 'updater.token'), { force: true });
+
 app.listen(config.port, () => {
   console.log(`BreezeMail v${config.version} on http://0.0.0.0:${config.port} (data: ${config.dataDir}, updates: ${config.updateMode})`);
   core.scheduleScans();

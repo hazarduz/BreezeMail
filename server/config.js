@@ -13,9 +13,10 @@ export const config = {
   get downloadsDir() {
     return path.join(this.dataDir, 'downloads');
   },
-  // Updates: "docker" (talks to the breezemail-updater sidecar), "git" (git pull + restart), or "none".
-  updateMode: process.env.UPDATE_MODE || 'none',
-  updaterUrl: process.env.UPDATER_URL || 'http://updater:9090',
+  // Updates: "git" (running from a git checkout: check out the new tag and restart)
+  // or "manual" (Docker/Portainer: BreezeMail shows the notes and how to redeploy).
+  // Older installs may still say "docker" or "none"; both mean manual now.
+  updateMode: process.env.UPDATE_MODE === 'git' ? 'git' : 'manual',
   defaultRepo: process.env.UPDATE_REPO || 'hazarduz/BreezeMail',
   initialPassword: process.env.BREEZEMAIL_PASSWORD || '',
   initialEmail: process.env.BREEZEMAIL_EMAIL || '',

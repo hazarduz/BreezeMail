@@ -3,6 +3,13 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.4.0] - 2026-12-08
+
+- Removed the separate breezemail-updater container. BreezeMail is now a single container and no longer needs access to Docker.
+- Update Now now shows how to redeploy in Portainer (or with docker compose), and BreezeMail reloads by itself once the new version is running.
+- To finish moving over: in Portainer, replace your stack's text with the new docker-compose.yml from this release and press Update the stack with Re-pull image turned on. If a breezemail-updater container is still listed under Containers afterwards, remove it.
+- Clearer message if GitHub's limit on update checks is reached.
+
 ## [0.3.0] - 2026-12-08
 
 - Log in with an email address and password. The first time you open this version, enter your existing password plus the email you'd like to log in with from now on.

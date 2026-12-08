@@ -8,7 +8,7 @@ A self-hosted inbox sorter for games press. Run it in Docker on a PC, NAS or Ras
 - **Pick up & write.** Marks the email as read, then AI drafts a post in your voice (free with Google Gemini, or Claude if you have an Anthropic API key), learned from your own posts on Controller Nerds. You can edit it, copy it as Markdown or plain text, or regenerate it.
 - **Read-only.** The only change BreezeMail ever makes to your real mailbox is setting the "read" flag on an email you chose. It never deletes, moves, replies or sends. Scanning uses peek fetches, so just looking doesn't mark anything read.
 - **Themes.** Light and dark modes, or follow the system setting.
-- **Updates.** On launch BreezeMail checks GitHub Releases. If there's a newer version it shows the patch notes for every release since yours, with **Update Now** and **Update Later** buttons.
+- **Updates.** On launch BreezeMail checks GitHub Releases. If there's a newer version it shows the patch notes for every release since yours, with **Update Now** (which walks you through redeploying) and **Update Later**.
 
 ## Install
 
@@ -16,11 +16,11 @@ A self-hosted inbox sorter for games press. Run it in Docker on a PC, NAS or Ras
 
 The image on GitHub's registry has its own visibility, separate from the repository's. It must be public for Portainer and "Update Now" to pull it without logging in. Go to [the package settings](https://github.com/users/hazarduz/packages/container/breezemail/settings) → **Danger Zone** → **Change visibility** → **Public**. The image contains only BreezeMail's code; your accounts, keys and passwords live in your own data volume.
 
-- **If you keep it private instead:** create a [token](https://github.com/settings/tokens) with `read:packages`. Add ghcr.io as a registry in Portainer (**Registries → Add registry → Custom**, URL `ghcr.io`, your GitHub username and the token), or run `docker login ghcr.io` on the host. Also set `GHCR_USERNAME` and `GHCR_TOKEN` (below) so "Update Now" can pull new versions.
+- **If you keep it private instead:** create a [token](https://github.com/settings/tokens) with `read:packages`. Add ghcr.io as a registry in Portainer (**Registries → Add registry → Custom**, URL `ghcr.io`, your GitHub username and the token), or run `docker login ghcr.io` on the host.
 
 ### Portainer
 
-**Stacks → Add stack → Web editor**, paste [`docker-compose.yml`](docker-compose.yml) and press **Deploy the stack**. No environment variables are required. If the image is private, add `GHCR_USERNAME` and `GHCR_TOKEN` under **Environment variables**. You can also set `TZ` there.
+**Stacks → Add stack → Web editor**, paste [`docker-compose.yml`](docker-compose.yml) and press **Deploy the stack**. No environment variables are required. You can set `TZ` (your time zone) under **Environment variables**.
 
 ### Docker Compose (command line)
 
@@ -64,15 +64,16 @@ You can change your login email and password at any time in **Settings → Secur
 
 ## Updates
 
-`UPDATE_MODE` controls what **Update Now** does:
+Every time you open BreezeMail it checks GitHub for a newer release. If there is one, it shows the patch notes for every release since your version, with **Update Later** and **Update Now**.
 
-| Mode | How it updates |
-| --- | --- |
-| `docker` (compose default) | The small `breezemail-updater` sidecar pulls the new image and recreates the container with the same settings and volume. If the new one fails to start, it rolls back. |
-| `git` | For running from a git checkout with `npm start` under a process manager (systemd, pm2). BreezeMail checks out the new tag, runs `npm ci` and exits so the manager restarts it. |
-| `none` | Shows the notes and tells you to update manually (`docker compose pull && docker compose up -d`). |
+**Update Now** shows how to redeploy. BreezeMail then reloads by itself once the new version is running:
 
-The sidecar needs the Docker socket. It only ever touches the container named `breezemail`, and it only accepts requests carrying a secret token. That token is generated automatically in the shared data volume; set `UPDATER_TOKEN` on both services only if you'd rather choose it yourself.
+- **Portainer:** **Stacks** → your BreezeMail stack → **Editor** → **Update the stack**, with **Re-pull image and redeploy** turned on.
+- **Command line:** in the folder with `docker-compose.yml`, run `docker compose pull && docker compose up -d`.
+
+Your data lives in the `breezemail-data` volume, so redeploying keeps your accounts, emails and articles.
+
+If you run BreezeMail from a git checkout instead of Docker (see below), set `UPDATE_MODE=git` and **Update Now** installs the update itself: it checks out the new tag, runs `npm ci` and exits so your process manager (systemd, pm2) restarts it.
 
 ## Running without Docker
 
@@ -96,7 +97,7 @@ Useful environment variables:
 | `BREEZEMAIL_RESET_LOGIN` | `false` | Set to `true` and restart if you forget your login (see below) |
 | `BREEZEMAIL_SECRET` | *(generated)* | Encryption key for stored secrets; if unset, one is generated in `DATA_DIR/secret.key` |
 | `TRUST_PROXY` | `false` | Set to `true` behind a reverse proxy |
-| `UPDATE_MODE` | `none` | See [Updates](#updates) |
+| `UPDATE_MODE` | *(unset)* | `git` for git-checkout installs; see [Updates](#updates) |
 | `UPDATE_REPO` | `hazarduz/BreezeMail` | Repo whose Releases are checked |
 | `IMAP_ALLOW_SELF_SIGNED` | `false` | Accept self-signed IMAP certificates (home mail servers) |
 | `PUID` / `PGID` | `1000` | User the container drops to |

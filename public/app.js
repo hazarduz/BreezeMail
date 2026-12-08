@@ -524,7 +524,7 @@ function settingsPage() {
     </div>
 
     <div class="card pad stack"><div class="section-title" style="margin:0">${icon('rocket')}Updates</div>
-      <div class="row"><div class="grow"><div style="font-weight:650">BreezeMail v${esc(S.state.version)}</div><div class="muted small">Releases from github.com/${esc(s.updateRepo)} · update mode: ${esc(s.updateMode)}</div></div>
+      <div class="row"><div class="grow"><div style="font-weight:650">BreezeMail v${esc(S.state.version)}</div><div class="muted small">Releases from github.com/${esc(s.updateRepo)}</div></div>
         <button class="btn btn-tonal" data-action="check-update">Check now</button></div>
       <div class="row"><div class="grow" style="font-weight:650">Check for updates when I open BreezeMail</div>${toggle('autoCheckUpdates', s.autoCheckUpdates)}</div>
       <label class="field">GitHub repo (owner/name)<input class="input" value="${esc(s.updateRepo)}" data-setting="updateRepo"></label>
@@ -578,29 +578,51 @@ async function checkUpdates(silent) {
           <div class="notes">${renderMarkdown(c.notes || '_No notes for this release._')}</div></div>`).join('')}
         <div id="update-progress"></div></div>
       <div class="modal-foot"><button class="btn btn-ghost" data-action="close-modal">Update Later</button>
-        <button class="btn btn-primary" data-action="apply-update" data-version="${esc(r.latest.version)}" ${r.mode === 'none' ? 'title="Automatic updates are off on this install"' : ''}>${icon('download', 18)} Update Now</button></div>`);
+        <button class="btn btn-primary" data-action="apply-update" data-version="${esc(r.latest.version)}" data-mode="${esc(r.mode)}">${icon('download', 18)} Update Now</button></div>`);
   } catch (e) {
     if (!silent) toast(`Update check failed: ${e.message}`, true);
   }
 }
 
-async function applyUpdate(version) {
+// Reloads the page once the server reports the new version (i.e. it has been redeployed).
+function waitForVersion(version, box, minutes) {
+  const started = Date.now();
+  const poll = async () => {
+    try {
+      const st = await fetch('/api/auth/status').then((x) => x.json());
+      if (st.version === version) { location.reload(); return; }
+    } catch { /* server restarting */ }
+    if (!document.body.contains(box)) return; // window closed
+    if (Date.now() - started < minutes * 60_000) setTimeout(poll, 3000);
+  };
+  setTimeout(poll, 3000);
+}
+
+function showRedeploySteps(version) {
+  const box = $('#update-progress');
+  box.innerHTML = `<div class="card pad stack" style="margin-top:8px">
+    <div style="font-weight:750">Update to v${esc(version)} in Portainer</div>
+    <ol class="small" style="margin:0;padding-left:20px;line-height:1.7">
+      <li>Open <b>Stacks</b> and click your BreezeMail stack.</li>
+      <li>Click <b>Editor</b>, then <b>Update the stack</b>.</li>
+      <li>Turn on <b>Re-pull image and redeploy</b> and confirm.</li>
+    </ol>
+    <div class="muted small">Using the command line instead? In the folder with docker-compose.yml run <code>docker compose pull &amp;&amp; docker compose up -d</code></div>
+    <div class="muted small"><span class="spinner"></span> Leave this open: BreezeMail reloads by itself once the new version is running. Your accounts, emails and articles are kept.</div>
+  </div>`;
+  document.querySelector('[data-action="apply-update"]')?.remove();
+  waitForVersion(version, box, 30);
+}
+
+async function applyUpdate(version, mode) {
+  if (mode !== 'git') { showRedeploySteps(version); return; }
   const box = $('#update-progress');
   box.innerHTML = '<div class="progress" style="margin-top:8px"><div></div></div><div class="muted small" style="margin-top:6px">Downloading and restarting…</div>';
   document.querySelectorAll('.modal-foot button').forEach((b) => { b.disabled = true; });
   try {
     const r = await api('/api/update/apply', { method: 'POST', body: { version } });
     box.querySelector('.small').textContent = r.message;
-    const started = Date.now();
-    const poll = async () => {
-      try {
-        const st = await fetch('/api/auth/status').then((x) => x.json());
-        if (st.version === version) { location.reload(); return; }
-      } catch { /* server restarting */ }
-      if (Date.now() - started < 5 * 60_000) setTimeout(poll, 2500);
-      else { box.innerHTML = '<div class="small" style="color:var(--danger)">The update is taking longer than expected. Check the server logs.</div>'; document.querySelectorAll('.modal-foot button').forEach((b) => { b.disabled = false; }); }
-    };
-    setTimeout(poll, 4000);
+    waitForVersion(version, box, 5);
   } catch (e) {
     box.innerHTML = `<div class="small" style="color:var(--danger);margin-top:8px">${esc(e.message)}</div>`;
     document.querySelectorAll('.modal-foot button').forEach((b) => { b.disabled = false; });
@@ -711,7 +733,7 @@ document.addEventListener('click', async (e) => {
       modal(`<div class="modal-body"><h2 style="font-size:20px;margin-bottom:12px">Style samples</h2>${S.state.settings.styleSamples.map((p) => `<div class="card pad small" style="margin-bottom:10px;white-space:pre-wrap;max-height:220px;overflow:auto">${esc(p)}</div>`).join('')}</div><div class="modal-foot"><button class="btn btn-ghost" data-action="close-modal">Close</button></div>`);
       break;
     case 'check-update': checkUpdates(false); break;
-    case 'apply-update': applyUpdate(t.dataset.version); break;
+    case 'apply-update': applyUpdate(t.dataset.version, t.dataset.mode); break;
     case 'install': S.installPrompt?.prompt(); S.installPrompt = null; break;
     case 'logout': await api('/api/auth/logout', { method: 'POST' }); location.reload(); break;
   }

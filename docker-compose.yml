@@ -1,10 +1,10 @@
 # BreezeMail — self-hosted. Works as-is with `docker compose up -d` or as a
 # Portainer stack: no variables are required.
-# Then open http://<your-server>:8080 on your PC or phone and create your password.
+# Then open http://<your-server>:8080 on your PC or phone and create your login.
+# To update: redeploy the stack with "Re-pull image" (or `docker compose pull && docker compose up -d`).
 #
-# Optional variables (Portainer: stack → "Environment variables"; CLI: a .env file):
-#   GHCR_USERNAME / GHCR_TOKEN  only if the image on ghcr.io is private, so "Update Now" can pull it
-#   TZ                          your time zone, e.g. Europe/London
+# Optional variable (Portainer: stack → "Environment variables"; CLI: a .env file):
+#   TZ   your time zone, e.g. Europe/London
 services:
   breezemail:
     image: ghcr.io/hazarduz/breezemail:latest
@@ -16,30 +16,10 @@ services:
       - breezemail-data:/data   # database + downloaded press kits (downloads/ folder)
     environment:
       TZ: ${TZ:-Europe/London}
-      UPDATE_MODE: docker
-      UPDATER_URL: http://breezemail-updater:9090
       # BREEZEMAIL_EMAIL: you@example.com   # with BREEZEMAIL_PASSWORD, creates the login on first run
       # BREEZEMAIL_PASSWORD: change-me
       # BREEZEMAIL_RESET_LOGIN: "true"     # forgot your login? set, redeploy, create a new one, then remove
       # TRUST_PROXY: "true"     # when running behind a reverse proxy with HTTPS
-
-  # Applies updates when you press "Update Now". Talks to Docker and only ever
-  # recreates the container named "breezemail". It shares the data volume only to
-  # agree a secret token with BreezeMail.
-  breezemail-updater:
-    image: ghcr.io/hazarduz/breezemail:latest
-    container_name: breezemail-updater
-    restart: unless-stopped
-    command: ["node", "server/update-agent.js"]
-    healthcheck:
-      disable: true             # the image's check is for the web app, not this helper
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - breezemail-data:/data
-    environment:
-      TARGET_CONTAINER: breezemail
-      REGISTRY_USERNAME: ${GHCR_USERNAME:-}
-      REGISTRY_TOKEN: ${GHCR_TOKEN:-}
 
 volumes:
   breezemail-data:
