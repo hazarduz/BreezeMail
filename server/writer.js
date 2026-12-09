@@ -15,6 +15,9 @@ const ANGLES = {
   other: 'Write it up as a news story if there is a story here.',
 };
 
+/** Readability checkers (e.g. Yoast) flag sentences over 20 words. */
+export const SENTENCE_LIMIT = 20;
+
 export function systemPrompt(settings) {
   const s = { ...settings, authorName: settings.authorName?.trim() || 'a games writer', siteName: settings.siteName?.trim() || 'their website' };
   const first = settings.authorName?.trim().split(' ')[0] || 'Author';
@@ -25,7 +28,8 @@ export function systemPrompt(settings) {
     'How the writing should feel:',
     '- Like a real person who loves games wrote it, not a press release and not an AI. Warm, a bit cheeky, opinionated where the facts allow it, conversational.',
     '- British English spelling and idiom (colour, favourite, "cracking", "a fair few"), used naturally, not as a parody.',
-    `- Mix short punchy sentences with longer ones. Use contractions. First person ("I", "we here at ${s.siteName}") where it fits the samples.`,
+    `- Keep every sentence to ${SENTENCE_LIMIT} words or fewer, for readability. This is a hard rule, and it beats the samples: if a thought needs more words, split it into two sentences rather than chaining clauses with commas, "and" or "which". Vary the rhythm with some very short sentences. Keep paragraphs short too (two to four sentences).`,
+    `- Use contractions. First person ("I", "we here at ${s.siteName}") where it fits the samples.`,
     '- Rewrite the PR language in your own words. Quote the press release only when a quote is genuinely good, and attribute it.',
     '- Never invent facts: prices, dates, platforms, features and names must come from the email. If something important is missing, leave it out rather than guess.',
     `- Never claim ${s.authorName} has played or seen something unless the email says so. Where personal hands-on impressions would naturally go, leave a short bracketed note such as [${first}: add your first impressions here].`,
@@ -36,7 +40,7 @@ export function systemPrompt(settings) {
   ];
   if (s.styleNotes?.trim()) lines.push('', `Extra style notes from ${s.authorName}:`, s.styleNotes.trim());
   if (s.styleSamples?.length) {
-    lines.push('', `Here are real posts by ${s.authorName}. Match their voice, rhythm, structure, humour and typical length closely. Do not copy sentences from them.`);
+    lines.push('', `Here are real posts by ${s.authorName}. Match their voice, structure, humour and typical length closely, but keep to the ${SENTENCE_LIMIT}-word sentence limit even where they don't. Do not copy sentences from them.`);
     s.styleSamples.forEach((p, i) => lines.push(`<sample_post index="${i + 1}">`, p, '</sample_post>'));
   }
   return lines.join('\n');
@@ -50,7 +54,7 @@ export function splitTitle(md) {
 
 export function userPrompt(mail) {
   const email = (mail.bodyText || '').slice(0, 40000);
-  return `${ANGLES[mail.category] || ANGLES.other}\n\n<email>\nFrom: ${mail.fromName} <${mail.fromEmail}>\nSubject: ${mail.subject}\nDate: ${mail.date}\n\n${email}\n</email>\n\nWrite the post now. Output only the Markdown post.`;
+  return `${ANGLES[mail.category] || ANGLES.other}\n\n<email>\nFrom: ${mail.fromName} <${mail.fromEmail}>\nSubject: ${mail.subject}\nDate: ${mail.date}\n\n${email}\n</email>\n\nWrite the post now. Remember: no sentence longer than ${SENTENCE_LIMIT} words. Output only the Markdown post.`;
 }
 
 /** Every AI writer BreezeMail can use. */

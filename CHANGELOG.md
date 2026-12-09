@@ -3,6 +3,11 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.12.0] - 2026-12-09
+
+- New: the AI writer keeps every sentence to 20 words or fewer, so drafts pass readability checks such as Yoast's.
+- New: any sentence that still runs over 20 words is highlighted on the article page, with a count at the top, so it's easy to split before you publish. The highlight never goes to WordPress.
+
 ## [0.11.0] - 2026-12-09
 
 - New: connect WordPress with a Mail app key, for sites with the email drafts plugin. It works even when app connections (Application Passwords) are switched off: make a key under Users → Profile → Mail app key and paste it into Settings → WordPress.

@@ -277,3 +277,6 @@ form.row.wrap > .btn { flex: none; }
 label.folder-row { cursor: pointer; }
 .wp-mail-sent { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 .wp-mail-sent a { color: var(--brand); font-weight: 650; }
+.long-sentence { background: color-mix(in srgb, #f59e0b 16%, transparent); border-bottom: 2px solid color-mix(in srgb, #f59e0b 70%, transparent); border-radius: 3px; padding: 0 1px; }
+.readability-note { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; margin-bottom: 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, #f59e0b 45%, var(--border)); background: color-mix(in srgb, #f59e0b 8%, transparent); }
+.readability-note svg { flex: none; margin-top: 2px; color: #d97706; }
