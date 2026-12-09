@@ -406,9 +406,41 @@ function mailDetail(key, standalone) {
       ${m.pressKitLinks.map((l) => `<div class="file-row">${icon('link', 18)}<a class="grow ellipsis small" href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(l)}</a></div>`).join('')}
     </div>` : ''}
 
-    <div class="card pad"><div class="body-text">${esc(m.bodyText)}</div></div>
+    ${emailBody(m)}
   </div>`;
 }
+
+// The email as its sender designed it (sandboxed: no scripts), or its plain text.
+function emailBody(m) {
+  const plain = !m.hasHtml || S.ui.plainText;
+  const toggle = m.hasHtml ? `<div class="segmented body-toggle">${[['', 'Formatted'], ['1', 'Plain text']].map(([v, l]) => `<button class="${(v === '1') === !!S.ui.plainText ? 'active' : ''}" data-action="body-view" data-plain="${v}">${l}</button>`).join('')}</div>` : '';
+  if (plain) return `${toggle}<div class="card pad"><div class="body-text">${esc(m.bodyText)}</div></div>`;
+  return `${toggle}<div class="email-frame-wrap"><iframe class="email-frame" title="Email" src="/api/mails/${enc(m.key)}/view" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" loading="lazy"></iframe></div>`;
+}
+// Size each email frame to its content, and keep it sized as images load.
+document.addEventListener('load', (e) => {
+  const f = e.target;
+  if (!f.classList?.contains('email-frame')) return;
+  let doc;
+  try { doc = f.contentDocument; } catch { return; }
+  if (!doc?.documentElement) return;
+  // Measure the content, not the page (a page is never shorter than its frame).
+  const fit = () => {
+    const b = doc.body;
+    if (!b) return;
+    // Where the content actually ends (in "quirks mode", used by emails without a
+    // doctype, the body always fills the frame, so its own height is no help).
+    const range = doc.createRange();
+    range.selectNodeContents(b);
+    const cs = doc.defaultView.getComputedStyle(b);
+    const bottom = range.getBoundingClientRect().bottom + doc.defaultView.scrollY;
+    const h = Math.ceil(bottom + parseFloat(cs.paddingBottom || 0) + parseFloat(cs.marginBottom || 0));
+    f.style.height = `${Math.max(80, h)}px`;
+  };
+  fit();
+  new ResizeObserver(fit).observe(doc.body || doc.documentElement);
+  for (const img of doc.images) if (!img.complete) img.addEventListener('load', fit, { once: true });
+}, true);
 
 // ---------- articles
 function articlesPage() {
@@ -1027,6 +1059,7 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'toggle-group': S.ui.group = !S.ui.group; render(); break;
+    case 'body-view': S.ui.plainText = t.dataset.plain === '1'; render(); break;
     case 'ai-key-remove': {
       const provider = t.dataset.provider;
       if (!confirm(`Remove your ${providerName(provider)} key?`)) break;

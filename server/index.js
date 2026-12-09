@@ -8,7 +8,7 @@ import { db, getSettings, saveSettings, getSetting, setSetting } from './db.js';
 import { hashPassword, verifyPassword, randomToken } from './crypto.js';
 import { CATEGORIES } from './classifier.js';
 import { PRESETS, presetFor, discover, testConnection, explainImapError } from './mail.js';
-import { IMAGE_EXT, sanitizeName } from './links.js';
+import { IMAGE_EXT, sanitizeName, sanitizeEmailHtml } from './links.js';
 import { checkForUpdate, applyUpdate, collectUpdateHelpers } from './updater.js';
 import * as core from './core.js';
 import { listModels } from './gemini.js';
@@ -166,7 +166,26 @@ app.get('/api/mails/:key', (req, res) => {
   const m = core.getMail(req.params.key);
   if (!m) return res.status(404).json({ error: 'Not found' });
   const art = db.prepare('SELECT id, title, state FROM articles WHERE mail_key = ?').get(m.key);
-  res.json({ ...m, article: art || null });
+  const { bodyHtml, ...rest } = m; // the HTML is shown via /view, not sent with the details
+  res.json({ ...rest, article: art || null });
+});
+// The email as its sender designed it, for a sandboxed frame in the app. Scripts are
+// stripped and blocked; images and styles load from the sender's servers.
+app.get('/api/mails/:key/view', (req, res) => {
+  const m = core.getMail(req.params.key);
+  if (!m?.bodyHtml) return res.status(404).end();
+  const head = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank">
+<style>html{background:#fff;color-scheme:light}body{margin:0;padding:16px;font:15px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1a1a1a;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}</style>`;
+  let html = sanitizeEmailHtml(m.bodyHtml);
+  html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (h) => `${h}${head}`) : `<!doctype html><html><head>${head}</head><body>${html}</body></html>`;
+  res.set({
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Security-Policy': "default-src 'none'; img-src * data: cid:; style-src * 'unsafe-inline'; font-src * data:; media-src *; base-uri 'self'; form-action 'none'; frame-ancestors 'self'",
+    'Cache-Control': 'private, max-age=300',
+    'Referrer-Policy': 'no-referrer',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.send(html);
 });
 app.post('/api/scan', wrap(async (req, res) => res.json(await core.scanAll())));
 app.post('/api/mails/:key/interested', wrap(async (req, res) => res.json(await core.markInterested(req.params.key))));

@@ -11,6 +11,7 @@ import { downloadAssets } from './downloader.js';
 import { writeArticle, splitTitle, aiProvider } from './writer.js';
 import { sendPost, pickFeaturedImage, UPLOADABLE } from './wordpress.js';
 import { fetchStyleSamples } from './style.js';
+import { looksLikeHtml, normaliseBodies, extractLinks, pickPressKitLinks } from './links.js';
 
 /** Live events for connected browsers (SSE). */
 export const bus = new EventEmitter();
@@ -65,6 +66,34 @@ export function accountRowFor(input, password) {
 }
 
 // ---------- mails ----------
+// Emails saved before 0.9.2 whose "plain text" part was really HTML source: tidy their
+// text, preview and press kit links once, so they read properly and the AI gets clean text.
+export function repairHtmlBodies() {
+  const rows = db.prepare(`SELECT key, body_text, body_html, press_kit_links FROM mails WHERE body_text LIKE '%<%'`).all();
+  let fixed = 0;
+  const upd = db.prepare('UPDATE mails SET body_text = ?, body_html = ?, preview = ?, press_kit_links = ? WHERE key = ?');
+  for (const r of rows) {
+    if (!looksLikeHtml(r.body_text)) continue;
+    const { html, text } = normaliseBodies(r.body_html, r.body_text);
+    const preview = text.replace(/\s+/g, ' ').trim();
+    const kit = [...new Set([...JSON.parse(r.press_kit_links || '[]'), ...pickPressKitLinks(extractLinks(html, text).links)])];
+    upd.run(text.slice(0, 60000), html.length > 400000 ? '' : html, preview.length > 240 ? `${preview.slice(0, 240)}…` : preview, JSON.stringify(kit), r.key);
+    fixed++;
+  }
+  // Press kit links behind "click here" wording, in emails saved before this was understood.
+  const upKit = db.prepare('UPDATE mails SET press_kit_links = ? WHERE key = ?');
+  for (const r of db.prepare(`SELECT key, body_text, body_html, press_kit_links FROM mails WHERE body_html != '' AND download_folder IS NULL`).all()) {
+    const old = JSON.parse(r.press_kit_links || '[]');
+    const kit = [...new Set([...old, ...pickPressKitLinks(extractLinks(r.body_html, r.body_text).links)])];
+    if (kit.length !== old.length) { upKit.run(JSON.stringify(kit), r.key); fixed++; }
+  }
+  return fixed;
+}
+if (!getSetting('repaired:htmlBodies')) {
+  try { repairHtmlBodies(); } catch (e) { console.error('Tidying old HTML emails failed:', e.message); }
+  setSetting('repaired:htmlBodies', true);
+}
+
 export function listMails() {
   return db.prepare(`SELECT key, account_id, uid, uid_validity, from_name, from_email, subject, date, preview, category, confidence,
     manual_category, seen_on_server, status, attachment_names, press_kit_links, download_folder, downloaded_files, manual_links, partial

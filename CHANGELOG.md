@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.9.2] - 2026-12-09
+
+- Emails now show as their senders designed them (images, layout, buttons, links), with a Plain text switch. They're shown safely: scripts and forms are removed and blocked.
+- Fixed emails from PR platforms such as PressEngine showing raw HTML code: some send their HTML as the 'plain text' version, which BreezeMail now recognises. Previews, search and the AI writer get clean text.
+- Press kits behind links like 'Download the press kit here' are now found. Emails already in your inbox are tidied up and re-checked automatically after updating.
+
 ## [0.9.1] - 2026-12-09
 
 - Download the press kit from the article page: a Press kit button (showing how many files) downloads every file and image from the original email as a .zip.

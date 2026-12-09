@@ -3,7 +3,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { simpleParser } from 'mailparser';
 import { classify } from './classifier.js';
-import { extractLinks, htmlToText, pickPressKitLinks } from './links.js';
+import { extractLinks, pickPressKitLinks, normaliseBodies } from './links.js';
 
 // IMPORTANT CONTRACT: the only change BreezeMail ever makes to a mailbox is adding
 // the \Seen flag (mark as read). imapflow fetches bodies with BODY.PEEK, so scanning
@@ -61,9 +61,7 @@ export function buildMail(account, uidValidity, msg, parsed) {
   let html = '';
   let text = '';
   if (parsed) {
-    html = typeof parsed.html === 'string' ? parsed.html : '';
-    text = parsed.text || '';
-    if (!text.trim() && html) text = htmlToText(html);
+    ({ html, text } = normaliseBodies(typeof parsed.html === 'string' ? parsed.html : '', parsed.text || ''));
   } else {
     text = `This email is large (${((msg.size || 0) / 1048576).toFixed(1)} MB). Its full content and attachments are fetched when you mark it as Interested or Pick it up.`;
   }

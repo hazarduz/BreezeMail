@@ -102,6 +102,7 @@ export function rowToMail(r, { withBody = true } = {}) {
   if (withBody) {
     m.bodyText = r.body_text || '';
     m.bodyHtml = r.body_html || '';
+    m.hasHtml = !!r.body_html;
   }
   return m;
 }

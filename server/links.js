@@ -8,8 +8,56 @@ export function htmlToText(html) {
     selectors: [
       { selector: 'img', format: 'skip' },
       { selector: 'a', options: { ignoreHref: true } },
+      ...['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((selector) => ({ selector, options: { uppercase: false } })),
+      { selector: 'table', format: 'block' },
+      { selector: 'tr', format: 'block' },
+      { selector: 'td', format: 'block' },
+      { selector: 'th', format: 'block' },
     ],
-  }).replace(/\n{3,}/g, '\n\n').trim();
+  }).replace(/\u00a0/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/**
+ * Some mailing tools (PressEngine, SendGrid templates…) put the HTML source in the
+ * "plain text" part of the email. True when a text body is really HTML.
+ */
+export function looksLikeHtml(text) {
+  if (!text) return false;
+  const tags = text.slice(0, 50000).match(/<\/?(p|div|br|img|table|tbody|td|tr|span|a|h[1-6]|strong|b|em|i|ul|ol|li|font|center|html|body|head|style|meta)\b[^>]*>/gi) || [];
+  return tags.length >= 4;
+}
+
+/** The readable text and the HTML of an email, whichever parts it came with. */
+export function normaliseBodies(html, text) {
+  let h = html || '';
+  let t = text || '';
+  if (looksLikeHtml(t)) {
+    if (!h) h = t;
+    t = '';
+  }
+  if (!t.trim() && h) t = htmlToText(h);
+  return { html: h, text: t };
+}
+
+/**
+ * Makes an email's HTML safe to show in the app: no scripts, frames, forms,
+ * event handlers or javascript: links. (It is also shown in a sandboxed frame
+ * with a Content-Security-Policy that blocks scripts, so this is belt and braces.)
+ */
+export function sanitizeEmailHtml(html) {
+  const doc = parse(html || '', { comment: false, blockTextElements: { script: true, style: true, noscript: true, pre: true } });
+  for (const el of doc.querySelectorAll('script, iframe, frame, frameset, object, embed, applet, form, base, noscript, meta[http-equiv], link:not([rel~="stylesheet"])')) el.remove();
+  for (const el of doc.querySelectorAll('*')) {
+    for (const name of Object.keys(el.attributes)) {
+      const v = String(el.getAttribute(name) || '');
+      if (/^on/i.test(name) || (/^(href|src|action|formaction|xlink:href|background)$/i.test(name) && /^\s*(javascript|vbscript|data:text\/html)/i.test(v))) el.removeAttribute(name);
+    }
+    if (el.tagName === 'A') {
+      el.setAttribute('target', '_blank');
+      el.setAttribute('rel', 'noopener noreferrer');
+    }
+  }
+  return doc.toString();
 }
 
 /** Every <a href> with its text, plus big <img> sources and bare URLs from plain text. */
@@ -23,7 +71,15 @@ export function extractLinks(html, plain = '') {
       const href = (a.getAttribute('href') || '').trim();
       if (!/^https?:\/\//i.test(href) || seen.has(href)) continue;
       seen.add(href);
-      links.push({ url: href, text: a.text.trim() });
+      let text = a.text.replace(/\s+/g, ' ').trim();
+      // "Download the press kit <a>here</a>": the meaning is in the words around the link.
+      if (/^(here|click here|this link|link|download|this|view|access|get it|open)$/i.test(text) || !text) {
+        let p = a.parentNode;
+        while (p && p.text.replace(/\s+/g, ' ').trim().length <= text.length && p.parentNode) p = p.parentNode;
+        const around = (p?.text || '').replace(/\s+/g, ' ').trim();
+        if (around && around.length < 300) text = `${around}`;
+      }
+      links.push({ url: href, text });
     }
     for (const img of doc.querySelectorAll('img[src]')) {
       const src = (img.getAttribute('src') || '').trim();

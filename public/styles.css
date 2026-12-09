@@ -261,3 +261,8 @@ form.row.wrap > .btn { flex: none; }
 .diag { border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border)); background: color-mix(in srgb, var(--danger) 6%, var(--surface)); border-radius: 12px; padding: 12px 14px; margin: 6px 0 10px; }
 .diag ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
 .env-snippet { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; user-select: all; white-space: pre-wrap; }
+
+/* Emails shown as designed: always on white, as senders design for that */
+.body-toggle { margin: 0 0 10px; }
+.email-frame-wrap { background: #fff; border-radius: 16px; overflow: hidden; border: 1px solid var(--border); box-shadow: var(--shadow); }
+.email-frame { display: block; width: 100%; height: 400px; border: 0; background: #fff; }
