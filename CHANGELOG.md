@@ -3,6 +3,11 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.14.0] - 2026-12-09
+
+- New: press kit files and attachments over 10 MB are skipped, so trailers and b-roll don't fill your server. Skipped files are listed in the kit's _email.txt, and a message tells you which ones.
+- New: Settings → Downloads → Largest file to download, from 5 MB to no limit.
+
 ## [0.13.0] - 2026-12-09
 
 - New: Pick up finds press kits hidden behind click-tracking and short links (SendGrid, Mailchimp, bit.ly and the like) and downloads them automatically. Unsubscribe and preference links are never followed.

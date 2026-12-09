@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { Transform } from 'node:stream';
 import { parse } from 'node-html-parser';
 import { config } from './config.js';
 import { directUrl, extractLinks, isFileUrl, isKitHost, isTrackingUrl, pickPressKitLinks, sanitizeName, BLOCKED_TEXT } from './links.js';
@@ -35,7 +36,7 @@ function nameFromResponse(res, url) {
 }
 
 /** Downloads attachments, press kits and big images for a mail into DATA_DIR/downloads/<folder>. */
-export async function downloadAssets(mail, parsed, { onProgress } = {}) {
+export async function downloadAssets(mail, parsed, { onProgress, maxBytes = 0 } = {}) {
   const d = new Date(mail.date);
   const stamp = d.toISOString().slice(0, 10);
   const folderName = sanitizeName(`${stamp} ${mail.fromName || mail.fromEmail} - ${mail.subject}`, 110);
@@ -55,12 +56,17 @@ export async function downloadAssets(mail, parsed, { onProgress } = {}) {
     used.add(candidate.toLowerCase());
     return candidate;
   };
+  // Everything the helpers below need. maxBytes: skip files bigger than this (0 = no limit).
+  const skipped = [];
+  const ctx = { folder, unique, maxBytes: maxBytes > 0 ? maxBytes : MAX_FILE, skipped };
 
   // 1) Attachments and inline images inside the email itself.
   for (const a of parsed?.attachments || []) {
     const isImage = (a.contentType || '').startsWith('image/');
     if (!a.filename && !isImage) continue;
     if (!a.filename && a.size < 15000) continue; // tiny inline logos / signatures
+    const size = a.size || a.content?.length || 0;
+    if (size > ctx.maxBytes) { skipped.push({ name: a.filename || 'inline image', size }); continue; }
     const ext = isImage ? '.' + a.contentType.split('/')[1].replace('jpeg', 'jpg') : '';
     const name = unique(a.filename || `inline-image-${saved.length + 1}${ext}`);
     onProgress?.(`Saving ${name}`);
@@ -78,7 +84,7 @@ export async function downloadAssets(mail, parsed, { onProgress } = {}) {
   const done = new Set(); // final addresses, so two links to the same kit download once
   for (const link of kitLinks) {
     onProgress?.(`Fetching ${safeHost(link)}`);
-    const got = await fetchLink(link, folder, unique, { onProgress, done });
+    const got = await fetchLink(link, ctx, { onProgress, done });
     if (got === null) continue; // same kit as an earlier link
     if (got.length) saved.push(...got);
     else manual.push(link);
@@ -88,7 +94,7 @@ export async function downloadAssets(mail, parsed, { onProgress } = {}) {
   let count = 0;
   for (const src of images) {
     if (count >= 25) break;
-    const f = await downloadFile(src, folder, unique, { minBytes: 25000, imagesOnly: true });
+    const f = await downloadFile(src, ctx, { minBytes: 25000, imagesOnly: true });
     if (f) { saved.push(f); count++; }
   }
 
@@ -105,12 +111,15 @@ export async function downloadAssets(mail, parsed, { onProgress } = {}) {
     manual.length ? 'These need opening in a browser (could not auto-download):' : '',
     ...manual.map((l) => '  ' + l),
     '',
+    skipped.length ? `Skipped for being over the ${formatSize(ctx.maxBytes)} download limit:` : '',
+    ...skipped.map((f) => `  ${f.name} (${f.size ? formatSize(f.size) : 'size unknown'})${f.url ? ` ${f.url}` : ''}`),
+    '',
     '---- Email text ----',
     mail.bodyText,
   ].join('\n');
   fs.writeFileSync(path.join(folder, '_email.txt'), index);
 
-  return { folder: folderName, files: saved, manual };
+  return { folder: folderName, files: saved, manual, skipped };
 }
 
 const safeHost = (u) => { try { return new URL(u).hostname; } catch { return u; } };
@@ -159,14 +168,41 @@ export async function findHiddenKitLinks(links, already = []) {
   return found;
 }
 
-/** Saves a download as it arrives (press kits can be gigabytes). */
-async function saveResponse(res, url, folder, unique) {
+export const formatSize = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${Math.round(n / 1024 ** 2)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+/**
+ * Saves a download as it arrives, unless it's over the size limit. A file that
+ * doesn't say its size up front is stopped as soon as it passes the limit.
+ * Returns the saved name, or null (too big, or it failed).
+ */
+async function saveStream(res, url, ctx, name, { minBytes = 0 } = {}) {
   const len = Number(res.headers.get('content-length') || 0);
-  if (len > MAX_FILE) { res.body?.cancel().catch(() => {}); return null; }
-  const name = unique(nameFromResponse(res, url));
-  await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(path.join(folder, name)));
+  if (len > ctx.maxBytes) {
+    res.body?.cancel().catch(() => {});
+    ctx.skipped.push({ name, size: len, url });
+    return null;
+  }
+  const file = path.join(ctx.folder, name);
+  let seen = 0;
+  const limit = new Transform({
+    transform(chunk, _enc, cb) {
+      seen += chunk.length;
+      if (seen > ctx.maxBytes) return cb(Object.assign(new Error('too big'), { tooBig: true }));
+      cb(null, chunk);
+    },
+  });
+  try {
+    await pipeline(Readable.fromWeb(res.body), limit, fs.createWriteStream(file));
+  } catch (e) {
+    fs.rmSync(file, { force: true });
+    if (e.tooBig) ctx.skipped.push({ name, size: 0, url });
+    return null;
+  }
+  if (seen < minBytes) { fs.rmSync(file, { force: true }); return null; } // icons and spacers
   return name;
 }
+
+const saveResponse = (res, url, ctx) => saveStream(res, url, ctx, ctx.unique(nameFromResponse(res, url)));
 
 const get = (url, timeout = 60_000) => fetch(url, { redirect: 'follow', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(timeout) });
 
@@ -175,7 +211,7 @@ const driveFolderId = (u) => { try { const x = new URL(u); return x.hostname ===
 const driveFileId = (u) => { try { const x = new URL(u); return /(^|\.)(drive|docs)\.google\.com$|drive\.usercontent\.google\.com/.test(x.hostname) && !driveFolderId(u) && (x.pathname.match(/\/file\/d\/([\w-]{10,})/)?.[1] || x.searchParams.get('id')) || ''; } catch { return ''; } };
 
 /** One Drive file, including big ones Google can't virus-scan (it asks you to confirm first). */
-async function driveFile(id, folder, unique) {
+async function driveFile(id, ctx) {
   try {
     let url = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(id)}&export=download&confirm=t`;
     let res = await get(url, 300_000);
@@ -191,12 +227,12 @@ async function driveFile(id, folder, unique) {
       res = await get(url, 300_000);
       if (!res.ok || (res.headers.get('content-type') || '').includes('text/html')) return null;
     }
-    return await saveResponse(res, url, folder, unique);
+    return await saveResponse(res, url, ctx);
   } catch { return null; }
 }
 
 /** A shared Drive folder: every file in it (and in folders inside it, a few levels down). */
-async function driveFolder(id, folder, unique, onProgress, depth = 0, seen = new Set()) {
+async function driveFolder(id, ctx, onProgress, depth = 0, seen = new Set()) {
   if (seen.has(id) || depth > 3) return [];
   seen.add(id);
   let html = '';
@@ -220,15 +256,15 @@ async function driveFolder(id, folder, unique, onProgress, depth = 0, seen = new
   for (const [fid, title] of files) {
     if (got.length >= 300) break;
     onProgress?.(`Downloading from Google Drive (${++n} of ${files.size}${title ? `: ${title}` : ''})`);
-    const f = await driveFile(fid, folder, unique);
+    const f = await driveFile(fid, ctx);
     if (f) got.push(f);
   }
-  for (const sub of folders) got.push(...await driveFolder(sub, folder, unique, onProgress, depth + 1, seen));
+  for (const sub of folders) got.push(...await driveFolder(sub, ctx, onProgress, depth + 1, seen));
   return got;
 }
 
 // ---------- WeTransfer ----------
-async function weTransfer(url, folder, unique) {
+async function weTransfer(url, ctx) {
   const m = new URL(url).pathname.match(/\/downloads\/([\w-]+)\/(?:([\w-]+)\/)?([\w-]+)\/?$/);
   if (!m) return [];
   const [, id, recipient, hash] = m;
@@ -243,13 +279,13 @@ async function weTransfer(url, folder, unique) {
     if (!j.direct_link) return [];
     const file = await get(j.direct_link, 600_000);
     if (!file.ok) return [];
-    const name = await saveResponse(file, j.direct_link, folder, unique);
+    const name = await saveResponse(file, j.direct_link, ctx);
     return name ? [name] : [];
   } catch { return []; }
 }
 
 /** Downloads whatever a press kit link leads to. Returns the files saved, or null if it was already fetched. */
-async function fetchLink(link, folder, unique, { onProgress, done = new Set(), depth = 0 } = {}) {
+async function fetchLink(link, ctx, { onProgress, done = new Set(), depth = 0 } = {}) {
   // Tracked and shortened links: find the real address first, so share links can be turned into downloads.
   const real = isTrackingUrl(link) ? await resolveUrl(link) : link;
   const key = real.replace(/[?#].*$/, '');
@@ -257,10 +293,10 @@ async function fetchLink(link, folder, unique, { onProgress, done = new Set(), d
   done.add(key);
   try {
     const folderId = driveFolderId(real);
-    if (folderId) return await driveFolder(folderId, folder, unique, onProgress);
+    if (folderId) return await driveFolder(folderId, ctx, onProgress);
     const fileId = driveFileId(real);
-    if (fileId) { const f = await driveFile(fileId, folder, unique); return f ? [f] : []; }
-    if (/(^|\.)wetransfer\.com$/.test(new URL(real).hostname)) return await weTransfer(real, folder, unique);
+    if (fileId) { const f = await driveFile(fileId, ctx); return f ? [f] : []; }
+    if (/(^|\.)wetransfer\.com$/.test(new URL(real).hostname)) return await weTransfer(real, ctx);
     const url = directUrl(real);
     const res = await get(url);
     if (!res.ok) return [];
@@ -268,12 +304,12 @@ async function fetchLink(link, folder, unique, { onProgress, done = new Set(), d
     const landed = res.url || url;
     if (landed !== url && (driveFolderId(landed) || driveFileId(landed) || directUrl(landed) !== landed || /wetransfer\.com\/downloads\//.test(landed))) {
       res.body?.cancel().catch(() => {});
-      return await fetchLink(landed, folder, unique, { onProgress, done: new Set(), depth });
+      return await fetchLink(landed, ctx, { onProgress, done: new Set(), depth });
     }
     if ((res.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
-      return await scrapePage(new URL(landed), await res.text(), folder, unique, { onProgress, done, depth });
+      return await scrapePage(new URL(landed), await res.text(), ctx, { onProgress, done, depth });
     }
-    const name = await saveResponse(res, url, folder, unique);
+    const name = await saveResponse(res, url, ctx);
     return name ? [name] : [];
   } catch {
     return [];
@@ -282,7 +318,7 @@ async function fetchLink(link, folder, unique, { onProgress, done = new Set(), d
 
 // A press kit web page: download the files it links to, and follow links on to
 // Google Drive, Dropbox, WeTransfer and so on (one level, so it can't wander off).
-async function scrapePage(base, html, folder, unique, { onProgress, done, depth = 0 } = {}) {
+async function scrapePage(base, html, ctx, { onProgress, done, depth = 0 } = {}) {
   const doc = parse(html);
   const targets = new Set();
   const shares = new Set();
@@ -300,35 +336,29 @@ async function scrapePage(base, html, folder, unique, { onProgress, done, depth 
   }
   const got = [];
   for (const t of [...targets].slice(0, 60)) {
-    const f = await downloadFile(t, folder, unique, { minBytes: 20000 });
+    const f = await downloadFile(t, ctx, { minBytes: 20000 });
     if (f) got.push(f);
   }
   for (const share of [...shares].slice(0, 5)) {
-    const r = await fetchLink(share, folder, unique, { onProgress, done, depth: depth + 1 });
+    const r = await fetchLink(share, ctx, { onProgress, done, depth: depth + 1 });
     if (r) got.push(...r);
   }
   return got;
 }
 
-async function downloadFile(url, folder, unique, { minBytes = 0, imagesOnly = false } = {}) {
-  let file = '';
+async function downloadFile(url, ctx, { minBytes = 0, imagesOnly = false } = {}) {
   try {
     const res = await fetch(directUrl(url), { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(300_000) });
     if (!res.ok) return null;
     const type = (res.headers.get('content-type') || '').toLowerCase();
-    if (type.includes('text/html') || (imagesOnly && !type.startsWith('image/')) || Number(res.headers.get('content-length') || 0) > MAX_FILE) {
+    if (type.includes('text/html') || (imagesOnly && !type.startsWith('image/'))) {
       res.body?.cancel().catch(() => {});
       return null;
     }
     let name = nameFromUrl(url);
     if (!name.includes('.') && type.startsWith('image/')) name += '.' + type.split('/')[1].split(';')[0].replace('jpeg', 'jpg');
-    name = unique(name);
-    file = path.join(folder, name);
-    await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(file));
-    if (fs.statSync(file).size < minBytes) { fs.rmSync(file, { force: true }); return null; } // icons and spacers
-    return name;
+    return await saveStream(res, url, ctx, ctx.unique(name), { minBytes });
   } catch {
-    if (file) fs.rmSync(file, { force: true });
     return null;
   }
 }

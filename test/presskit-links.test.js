@@ -48,6 +48,7 @@ function route(url, init = {}) {
   if (k === 'www.dropbox.com/scl/fo/abc123/xyz') return u.searchParams.get('dl') === '1' && u.searchParams.get('rlkey') === 'k9' ? bytes(50000, 'Dropbox Assets.zip', 'application/zip') : html('<html>Dropbox preview</html>');
   if (k === 'press.example.com/game') return html('<a href="/files/screens.zip">Screens</a> <a href="https://drive.google.com/file/d/FILE_D_123456/view">Fact sheet</a> <a href="https://example.com/privacy">Privacy</a>');
   if (k === 'press.example.com/files/screens.zip') return bytes(60000, null, 'application/zip');
+  if (k === 'cdn.example.com/b-roll.zip') return new Response(new ReadableStream({ start(c) { for (let i = 0; i < 10; i++) c.enqueue(new Uint8Array(10000)); c.close(); } }), { headers: { 'Content-Type': 'application/zip' } });
   if (k === 'www.youtube.com/watch') return html('<html>video</html>');
   return new Response('not found', { status: 404 });
 }
@@ -109,4 +110,16 @@ test("links that can't be downloaded are listed to open in a browser", async () 
   const r = await downloadAssets(mail, { attachments: [] });
   assert.deepEqual(r.files, []);
   assert.deepEqual(r.manual, ['https://drive.google.com/drive/folders/PRIVATE_FOLDER_1']);
+});
+
+test('skips files over the size limit, even ones that hide their size', async () => {
+  const mail = { date: '2026-12-10T10:00:00Z', fromName: 'Nebula PR', fromEmail: 'pr@nebula.example', subject: 'Size limit', bodyHtml: body + '<a href="https://cdn.example.com/b-roll.zip">B-roll</a>', bodyText: '', pressKitLinks: [] };
+  const big = Buffer.alloc(700_000, 1);
+  const attachments = [{ filename: 'Factsheet small.pdf', contentType: 'application/pdf', size: 20000, content: Buffer.alloc(20000) }, { filename: 'Trailer 4K.mov', contentType: 'video/quicktime', size: big.length, content: big }];
+  const r = await downloadAssets(mail, { attachments }, { maxBytes: 45000 });
+  assert.deepEqual([...r.files].sort(), ['Factsheet small.pdf', 'Factsheet.pdf', 'KeyArt.png', 'Logo.png', 'WeTransfer Kit.zip'].sort());
+  assert.deepEqual(r.skipped.map((f) => f.name).sort(), ['Dropbox Assets.zip', 'Trailer 4K.mov', 'Trailer.mp4', 'b-roll.zip', 'screens.zip'].sort());
+  const dir = path.join(config.downloadsDir, r.folder);
+  assert.ok(!fs.existsSync(path.join(dir, 'b-roll.zip')), 'a file that hid its size was stopped and removed');
+  assert.match(fs.readFileSync(path.join(dir, '_email.txt'), 'utf8'), /Skipped for being over the 44 KB download limit:\n  Trailer 4K\.mov \(684 KB\)/);
 });

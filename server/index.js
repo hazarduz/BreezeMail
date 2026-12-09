@@ -291,7 +291,7 @@ app.post('/api/articles/:id/regenerate', wrap(async (req, res) => {
 }));
 
 // ---------- settings ----------
-const EDITABLE = ['themeMode', 'daysToScan', 'unreadOnly', 'maxPerAccount', 'scanIntervalMinutes', 'authorName', 'siteName',
+const EDITABLE = ['themeMode', 'maxDownloadMb', 'daysToScan', 'unreadOnly', 'maxPerAccount', 'scanIntervalMinutes', 'authorName', 'siteName',
   'styleFeedUrl', 'styleNotes', 'updateRepo', 'autoCheckUpdates', 'autoZipToDevice', 'styleSamples', 'aiProvider', 'aiBackup', 'aiModels', 'aiBaseUrls', 'geminiModel', 'serverZipFolder', 'wpStatus', 'wpCategory', 'wpFeaturedImage'];
 app.put('/api/settings', wrap(async (req, res) => {
   const patch = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => EDITABLE.includes(k)));

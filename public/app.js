@@ -82,6 +82,13 @@ const sender = (m) => m.fromName || m.fromEmail || 'Unknown';
 const domainOf = (e) => (e || '').split('@')[1] || e || '';
 const isImage = (f) => /\.(png|jpe?g|gif|webp|bmp|tiff?)$/i.test(f);
 
+// "2 files over 10 MB were skipped: Trailer.mp4, B-roll.zip"
+function skippedToast(skipped) {
+  if (!skipped?.length) return;
+  const limit = Number(S.state.settings.maxDownloadMb) || 10;
+  const names = skipped.slice(0, 3).map((f) => f.name).join(', ') + (skipped.length > 3 ? ` and ${skipped.length - 3} more` : '');
+  toast(`${skipped.length} file${skipped.length === 1 ? '' : 's'} over ${limit} MB ${skipped.length === 1 ? 'was' : 'were'} skipped: ${names}. Change the limit in Settings → Downloads.`);
+}
 function toast(msg, error = false) {
   const el = document.createElement('div');
   el.className = 'toast' + (error ? ' error' : '');
@@ -621,10 +628,12 @@ function settingsPage() {
         <select class="input" style="width:auto" data-setting="maxPerAccount">${[50, 100, 150, 300, 500].map((n) => `<option ${n === s.maxPerAccount ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="row"><div class="grow" style="font-weight:650">Scan automatically</div>
         <select class="input" style="width:auto" data-setting="scanIntervalMinutes">${[[0, 'Off'], [5, 'Every 5 min'], [15, 'Every 15 min'], [30, 'Every 30 min'], [60, 'Hourly']].map(([v, l]) => `<option value="${v}" ${v === s.scanIntervalMinutes ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <p class="muted small" style="margin:0">BreezeMail only ever marks emails as read in your real inbox. Nothing is moved, deleted or sent.</p>
+      <p class="muted small" style="margin:0">BreezeMail only marks emails as read in your real inbox, and moves picked-up emails if you choose a folder for that account. Nothing is deleted or sent.</p>
     </div>
 
     <div class="card pad stack"><div class="section-title" style="margin:0">${icon('folder')}Downloads</div>
+      <div class="row"><div class="grow"><div style="font-weight:650">Largest file to download</div><div class="muted small">Press kit files and attachments bigger than this are skipped (videos, mostly). They're listed in the press kit's _email.txt.</div></div>
+        <select class="input" style="width:auto" data-setting="maxDownloadMb">${[[5, '5 MB'], [10, '10 MB'], [25, '25 MB'], [50, '50 MB'], [100, '100 MB'], [500, '500 MB'], [0, 'No limit']].map(([v, l]) => `<option value="${v}" ${v === Number(s.maxDownloadMb ?? 10) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="row"><div class="grow"><div style="font-weight:650">Also download a .zip to this device</div><div class="muted small">After “I'm interested”, your browser saves the press kit as a zip. Files are always kept on the server too.</div></div>${toggle('autoZipToDevice', s.autoZipToDevice)}</div>
       <div><div style="font-weight:650">Save a .zip to a folder on the server</div><div class="muted small">After “I'm interested”, a zip of the press kit is also saved here, e.g. a NAS or drive mounted at /mnt. BreezeMail writes as ${s.runningAs?.root ? 'root' : `user ${esc(s.runningAs?.uid ?? 1000)}, group ${esc(s.runningAs?.gid ?? 1000)}`} (set with PUID/PGID).</div></div>
       <div class="row"><button class="input grow folder-field" data-action="pick-folder" title="Choose a folder">${icon('folder', 18)}<span class="ellipsis">${s.serverZipFolder ? esc(s.serverZipFolder) : '<span class="muted">Off. Choose a folder…</span>'}</span></button>
@@ -1309,6 +1318,7 @@ document.addEventListener('click', async (e) => {
         const m = await api(`/api/mails/${enc(key)}/interested`, { method: 'POST' });
         toast(`Marked as read · ${m.downloadedFiles.length} file${m.downloadedFiles.length === 1 ? '' : 's'} saved${m.savedZip ? ` · zip saved to ${m.savedZip}` : ''}.`);
         if (m.savedZipError) toast(m.savedZipError, true);
+        skippedToast(m.skipped);
         if (S.state.settings.autoZipToDevice) triggerDownload(`/api/mails/${enc(key)}/zip`);
       } catch (err) { toast(err.message, true); }
       break;
@@ -1320,7 +1330,8 @@ document.addEventListener('click', async (e) => {
         const files = r.mail?.downloadedFiles?.length || 0;
         const manual = r.mail?.manualLinks?.length || 0;
         if (files) toast(`Press kit: ${files} file${files === 1 ? '' : 's'} downloaded.`);
-        if (manual) toast(`${manual} press kit link${manual === 1 ? '' : 's'} couldn't be downloaded automatically (e.g. a private Google Drive folder). ${manual === 1 ? "It's" : "They're"} listed on the email to open in a browser.`, true);
+        if (manual) toast(`${manual} press kit link${manual === 1 ? '' : 's'} couldn't be fully downloaded (too big, or e.g. a private Google Drive folder). ${manual === 1 ? "It's" : "They're"} listed on the email to open in a browser.`, !r.skipped?.length);
+        skippedToast(r.skipped);
         if (r.savedZipError) toast(r.savedZipError, true);
         if (r.moveError) toast(r.moveError, true);
         else if (r.movedTo) toast(`Moved to ${r.movedTo} in your mailbox.`);
@@ -1450,7 +1461,7 @@ document.addEventListener('change', async (e) => {
   if (t.dataset.setting) {
     const name = t.dataset.setting;
     let value = t.type === 'checkbox' ? t.checked : t.value;
-    if (['daysToScan', 'maxPerAccount', 'scanIntervalMinutes', 'wpCategory'].includes(name)) value = Number(value);
+    if (['daysToScan', 'maxPerAccount', 'scanIntervalMinutes', 'wpCategory', 'maxDownloadMb'].includes(name)) value = Number(value);
     await saveSetting({ [name]: value });
   }
 });

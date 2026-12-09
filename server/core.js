@@ -189,9 +189,11 @@ export async function markInterested(key) {
       mail = getMail(key);
     }
     setBusy(key, 'Downloading press kit…');
-    const r = await downloadAssets(mail, parsed, { onProgress: (s) => setBusy(key, s) });
+    const limitMb = Number(getSettings().maxDownloadMb);
+    const r = await downloadAssets(mail, parsed, { onProgress: (s) => setBusy(key, s), maxBytes: limitMb > 0 ? limitMb * 1024 * 1024 : 0 });
     updateMail(key, { download_folder: r.folder, downloaded_files: JSON.stringify(r.files), manual_links: JSON.stringify(r.manual) });
     const result = getMail(key);
+    result.skipped = r.skipped; // files over the size limit
     if (getSettings().serverZipFolder && r.files.length) {
       setBusy(key, 'Saving zip to your folder…');
       try {
@@ -250,7 +252,7 @@ export async function pickUp(key) {
   const retry = mail.downloadFolder && !mail.downloadedFiles.length && mail.manualLinks.length && !mail.movedTo;
   if (!mail.downloadFolder || retry) {
     const r = await markInterested(key);
-    zip = { savedZip: r.savedZip, savedZipError: r.savedZipError };
+    zip = { savedZip: r.savedZip, savedZipError: r.savedZipError, skipped: r.skipped };
   }
   updateMail(key, { status: 'pickedUp' });
   const art = startArticle(key);
