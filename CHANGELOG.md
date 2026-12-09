@@ -3,6 +3,13 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.9.0] - 2026-12-09
+
+- Saving to a NAS works like your other containers: BreezeMail now stays in the users group (100), as linuxserver.io images do, which Synology, QNAP and Unraid shares are usually writable by.
+- Run BreezeMail as root (like containers without PUID/PGID) by setting PUID and PGID to 0, and join extra groups with EXTRA_GIDS.
+- The folder picker now really tries writing instead of trusting permission checks, which are often wrong on NFS and SMB shares and could wrongly block you from selecting a folder.
+- If BreezeMail can't use a folder, the picker explains why (who owns it, what kind of share it is, who BreezeMail runs as) and shows the exact lines to add to your stack. Settings → Downloads shows which user BreezeMail writes as.
+
 ## [0.8.3] - 2026-12-08
 
 - Boxes now show generic examples (like https://www.yourwpsite.com) instead of site-specific ones.

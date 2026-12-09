@@ -115,8 +115,13 @@ BreezeMail runs in a container, so it only sees folders you share with it:
          - /mnt:/mnt
          - /opt:/opt
    ```
-2. BreezeMail writes files as user and group 1000. If your folder belongs to someone else, either give that user write access on the server, or set `PUID` and `PGID` to the folder owner's IDs (`id <username>` on the server shows them). Running `ls -ln /mnt/DRIVE` shows the owner's numbers.
-3. Redeploy the stack, then press **Browse**. The picker tells you if BreezeMail can't write to a folder, and **New folder** makes a sub-folder such as `/mnt/DRIVE/Press Kits`.
+2. BreezeMail writes files as user and group 1000 (and is a member of the `users` group, 100, like linuxserver.io images). Use the same user as your other containers that write to the share:
+   - Containers with `PUID`/`PGID` set (e.g. linuxserver.io ones): copy the same `PUID` and `PGID` into BreezeMail's environment.
+   - Containers without `PUID`/`PGID` usually run as root. To do the same, set `PUID: "0"` and `PGID: "0"`.
+   - Share writable by a particular group? Add `EXTRA_GIDS: "1001"` (comma-separate several).
+3. Redeploy the stack, then press **Browse**. If BreezeMail can't use a folder, the picker explains why, using who owns it, what kind of share it is (NFS, SMB/CIFS…) and who BreezeMail runs as, and shows the exact lines to add. **New folder** makes a sub-folder such as `/mnt/DRIVE/Press Kits`.
+
+**NAS tips.** Synology users usually start at uid 1026 (group 100). On an SMB/CIFS mount, the server's `uid=`/`gid=` mount options decide who may write. If a folder looks empty in the picker but has files on the server, the share was mounted after BreezeMail started: restart BreezeMail, or add `:rslave` to the volume (`- /mnt:/mnt:rslave`).
 
 Zips are named after the date, sender and subject. They never overwrite an existing file; a second copy gets ` (2)` added.
 
@@ -162,7 +167,8 @@ Useful environment variables:
 | `UPDATE_MODE` | *(unset)* | `git` for git-checkout installs; see [Updates](#updates) |
 | `UPDATE_REPO` | `hazarduz/BreezeMail` | Repo whose Releases are checked |
 | `IMAP_ALLOW_SELF_SIGNED` | `false` | Accept self-signed IMAP certificates (home mail servers) |
-| `PUID` / `PGID` | `1000` | User and group BreezeMail runs and writes files as |
+| `PUID` / `PGID` | `1000` | User and group BreezeMail runs and writes files as. `0` runs as root |
+| `EXTRA_GIDS` | | Extra groups to be a member of, e.g. `1001,65536` (`100`/users is always included) |
 
 ## Releasing a new version
 

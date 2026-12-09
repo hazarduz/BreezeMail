@@ -528,7 +528,7 @@ function settingsPage() {
 
     <div class="card pad stack"><div class="section-title" style="margin:0">${icon('folder')}Downloads</div>
       <div class="row"><div class="grow"><div style="font-weight:650">Also download a .zip to this device</div><div class="muted small">After “I'm interested”, your browser saves the press kit as a zip. Files are always kept on the server too.</div></div>${toggle('autoZipToDevice', s.autoZipToDevice)}</div>
-      <div><div style="font-weight:650">Save a .zip to a folder on the server</div><div class="muted small">After “I'm interested”, a zip of the press kit is also saved here, e.g. a drive mounted at /mnt.</div></div>
+      <div><div style="font-weight:650">Save a .zip to a folder on the server</div><div class="muted small">After “I'm interested”, a zip of the press kit is also saved here, e.g. a NAS or drive mounted at /mnt. BreezeMail writes as ${s.runningAs?.root ? 'root' : `user ${esc(s.runningAs?.uid ?? 1000)}, group ${esc(s.runningAs?.gid ?? 1000)}`} (set with PUID/PGID).</div></div>
       <div class="row"><button class="input grow folder-field" data-action="pick-folder" title="Choose a folder">${icon('folder', 18)}<span class="ellipsis">${s.serverZipFolder ? esc(s.serverZipFolder) : '<span class="muted">Off. Choose a folder…</span>'}</span></button>
         ${s.serverZipFolder ? '<button class="btn btn-ghost" data-action="clear-folder">Turn off</button>' : '<button class="btn btn-tonal" data-action="pick-folder">Browse</button>'}</div>
     </div>
@@ -765,7 +765,7 @@ async function openFolderPicker(start) {
 
 async function pickerGo(path) {
   try {
-    S.picker = { ...(await api(`/api/fs/browse?path=${enc(path)}`)), error: '' };
+    S.picker = { ...(await api(`/api/fs/browse?path=${enc(path)}`)), error: '', diag: null };
   } catch (e) {
     if (!S.picker?.path) { // couldn't even open the starting folder: fall back to /
       if (path !== '/') return pickerGo('/');
@@ -773,8 +773,36 @@ async function pickerGo(path) {
       return;
     }
     S.picker.error = e.message;
+    S.picker.diagFor = path;
   }
   renderFolderPicker();
+  // Can't use it (or it's suspiciously empty)? Work out why.
+  const p = S.picker;
+  const target = p.error ? p.diagFor : p.path;
+  if (p.error || !p.writable || (!p.dirs.length && p.path.split('/').filter(Boolean).length >= 2)) {
+    try {
+      const d = await api(`/api/fs/diagnose?path=${enc(target)}`);
+      if (S.picker === p && d.fixes.length) { p.diag = d; renderFolderPicker(); }
+    } catch { /* keep the plain message */ }
+  }
+}
+
+function folderDiagnosis(d) {
+  const me = d.me || {};
+  const facts = [
+    `BreezeMail runs as user ${me.uid ?? '?'}, group ${me.gid ?? '?'}${me.groups?.length ? ` (also in groups ${me.groups.join(', ')})` : ''}`,
+    d.owner ? `this folder belongs to user ${d.owner.uid}, group ${d.owner.gid}, permissions ${d.mode}` : '',
+    d.mount ? `it's on ${d.mount.fsType === 'cifs' ? 'an SMB/CIFS share' : /^nfs/.test(d.mount.fsType) ? 'an NFS share' : `a ${d.mount.fsType} mount`}${d.mount.source && d.mount.source !== 'none' ? ` (${d.mount.source})` : ''}` : '',
+    d.writeError ? `writing failed: ${d.writeError}` : d.readError ? `opening it failed: ${d.readError}` : '',
+  ].filter(Boolean);
+  const envs = d.fixes.filter((f) => f.env);
+  return `<div class="diag stack" style="gap:8px">
+    <div style="font-weight:700">${d.writeError || d.readError ? "Why BreezeMail can't use this folder" : 'Expecting files here?'}</div>
+    <ul class="small">${d.fixes.map((f) => `<li>${esc(f.text)}</li>`).join('')}</ul>
+    ${envs.length ? `<div class="small muted">Add to the <code>environment:</code> section of BreezeMail's stack, then redeploy:</div>
+      <pre class="env-snippet">${esc(Object.entries(envs[0].env).map(([k, v]) => `${k}: "${v}"`).join('\n'))}</pre>` : ''}
+    <details class="small muted"><summary style="cursor:pointer">Details</summary><div style="margin-top:6px">${facts.map(esc).join(';<br>')}.</div></details>
+  </div>`;
 }
 
 function renderFolderPicker() {
@@ -787,12 +815,13 @@ function renderFolderPicker() {
     <div class="crumbs">${[['/', '/'], ...crumbs.map((c, i) => [c, `/${crumbs.slice(0, i + 1).join('/')}`])].map(([label, to]) => `<button class="chip" data-action="picker-open" data-path="${esc(to)}">${esc(label)}</button>`).join('<span class="muted">›</span>')}</div>
     ${p.shortcuts?.length ? `<div class="row wrap" style="gap:6px;margin:4px 0 8px"><span class="muted tiny">Quick:</span>${p.shortcuts.map((sc) => `<button class="chip" data-action="picker-open" data-path="${esc(sc)}">${esc(sc)}</button>`).join('')}</div>` : ''}
     ${p.error ? `<div class="small" style="color:var(--danger);margin:6px 0">${esc(p.error)}</div>` : ''}
+    ${p.diag ? folderDiagnosis(p.diag) : ''}
     <div class="folder-list">
       ${p.parent ? `<button class="folder-row" data-action="picker-open" data-path="${esc(p.parent)}">${icon('back', 18)}<span class="grow">..</span></button>` : ''}
       ${p.dirs.map((d) => `<button class="folder-row" data-action="picker-open" data-path="${esc(d.path)}">${icon('folder', 18)}<span class="grow ellipsis">${esc(d.name)}</span><span class="muted">›</span></button>`).join('')}
       ${!p.dirs.length ? '<div class="muted small" style="padding:14px">No folders in here.</div>' : ''}
     </div>
-    <div class="row" style="margin-top:8px;align-items:flex-start"><div class="small grow" style="padding-top:8px;${p.writable ? '' : 'color:var(--danger)'}">${p.writable ? `${icon('done', 16)} BreezeMail can save to this folder.` : `BreezeMail can't write to this folder. Pick another, or give it write access on your server.`}</div>
+    <div class="row" style="margin-top:8px;align-items:flex-start"><div class="small grow" style="padding-top:8px;${p.writable ? '' : 'color:var(--danger)'}">${p.writable ? `${icon('done', 16)} BreezeMail can save to this folder.` : `BreezeMail can't write to this folder.${p.diag ? ' See above for how to fix it.' : ''}`}</div>
       ${p.writable ? `<button class="btn btn-text" data-action="picker-new">${icon('plus', 18)} New folder</button>` : ''}</div>
   </div>
   <div class="modal-foot"><button class="btn btn-ghost" data-action="close-modal">Cancel</button>

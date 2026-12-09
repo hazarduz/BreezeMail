@@ -33,8 +33,11 @@ fs.mkdirSync(config.dataDir, { recursive: true });
 fs.mkdirSync(config.downloadsDir, { recursive: true });
 
 // In Docker we start as root only to fix ownership of the data volume, then drop
-// to the unprivileged "node" user (uid/gid 1000) for everything else.
-if (process.getuid?.() === 0 && process.env.RUN_AS_ROOT !== 'true') {
+// to PUID/PGID (default 1000) for everything else. Like linuxserver.io images,
+// BreezeMail stays in the "users" group (100), which NAS shares (Synology, QNAP,
+// Unraid…) are commonly writable by. PUID=0 keeps it running as root, like
+// containers that don't use PUID/PGID at all.
+if (process.getuid?.() === 0 && process.env.RUN_AS_ROOT !== 'true' && process.env.PUID !== '0') {
   const uid = Number(process.env.PUID || 1000);
   const gid = Number(process.env.PGID || 1000);
   const chownTree = (p) => {
@@ -48,8 +51,10 @@ if (process.getuid?.() === 0 && process.env.RUN_AS_ROOT !== 'true') {
     }
   };
   chownTree(config.dataDir);
+  const groups = [gid, 100];
+  // Extra groups, e.g. EXTRA_GIDS=1001,65536 for a share writable by another group.
+  for (const g of String(process.env.EXTRA_GIDS || '').split(/[\s,]+/)) if (/^\d+$/.test(g)) groups.push(Number(g));
   // Keep access to the Docker socket (for one-click updates) through its group.
-  const groups = [gid];
   try {
     if (hasDocker()) groups.push(fs.statSync(SOCKET).gid);
   } catch { /* no socket */ }
@@ -57,3 +62,4 @@ if (process.getuid?.() === 0 && process.env.RUN_AS_ROOT !== 'true') {
   process.setgid(gid);
   process.setuid(uid);
 }
+

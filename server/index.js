@@ -15,7 +15,7 @@ import { listModels } from './gemini.js';
 import { PROVIDERS, providerReady, listProviderModels } from './writer.js';
 import { pullOllamaModel } from './openai-compat.js';
 import { testWordPress, listCategories, normaliseSiteUrl, discoverSite } from './wordpress.js';
-import { browse, makeFolder, checkWritableFolder } from './folders.js';
+import { browse, makeFolder, checkWritableFolder, diagnoseFolder, whoAmI } from './folders.js';
 
 const app = express();
 if (config.trustProxy) app.set('trust proxy', true);
@@ -104,7 +104,7 @@ const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => re
 // ---------- state ----------
 function publicSettings() {
   const s = getSettings();
-  return { ...s, hasAnthropicKey: !!core.getSecret('anthropic'), hasGeminiKey: !!core.getSecret('gemini'), aiKeys: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, !!core.getSecret(p)])), aiProviders: PROVIDERS, hasGithubToken: !!core.getSecret('github'), hasWpPassword: !!core.getSecret('wordpress'), loginEmail: loginEmail(), updateMode: config.updateMode };
+  return { ...s, hasAnthropicKey: !!core.getSecret('anthropic'), hasGeminiKey: !!core.getSecret('gemini'), aiKeys: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, !!core.getSecret(p)])), aiProviders: PROVIDERS, hasGithubToken: !!core.getSecret('github'), hasWpPassword: !!core.getSecret('wordpress'), loginEmail: loginEmail(), updateMode: config.updateMode, runningAs: whoAmI() };
 }
 app.get('/api/state', (req, res) => {
   res.json({
@@ -213,6 +213,7 @@ app.post('/api/mails/:key/save-zip', wrap(async (req, res) => res.json({ file: a
 
 // ---------- server folders (picker) ----------
 app.get('/api/fs/browse', wrap(async (req, res) => res.json(browse(req.query.path, { extraShortcuts: [config.downloadsDir] }))));
+app.get('/api/fs/diagnose', wrap(async (req, res) => res.json(diagnoseFolder(req.query.path))));
 app.post('/api/fs/mkdir', wrap(async (req, res) => res.json(browse(makeFolder(req.body?.parent, req.body?.name)))));
 
 // ---------- articles ----------
