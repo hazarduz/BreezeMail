@@ -7,7 +7,7 @@ import { config } from './config.js';
 import { db, getSettings, saveSettings, getSetting, setSetting } from './db.js';
 import { hashPassword, verifyPassword, randomToken } from './crypto.js';
 import { CATEGORIES } from './classifier.js';
-import { PRESETS, presetFor, discover, testConnection, explainImapError } from './mail.js';
+import { PRESETS, presetFor, discover, testConnection, explainImapError, listFolders, createFolder } from './mail.js';
 import { IMAGE_EXT, sanitizeName, sanitizeEmailHtml } from './links.js';
 import { checkForUpdate, applyUpdate, collectUpdateHelpers } from './updater.js';
 import * as core from './core.js';
@@ -187,6 +187,40 @@ app.get('/api/mails/:key/view', (req, res) => {
   });
   res.send(html);
 });
+// ---------- "after pick up, move to…" folders ----------
+function accountOr404(id) {
+  const a = core.getAccount(id);
+  if (!a) throw Object.assign(new Error('That account no longer exists.'), { userFacing: true });
+  return a;
+}
+const imapFail = (a) => async (e) => { throw Object.assign(new Error(e.userFacing ? e.message : await explainImapError(e, { email: a.email, imapHost: a.imap_host, imapPort: a.imap_port })), { userFacing: true }); };
+app.get('/api/accounts/:id/folders', wrap(async (req, res) => {
+  const a = accountOr404(req.params.id);
+  res.json({ folders: await listFolders(a, core.passwordFor(a)).catch(imapFail(a)), scanned: a.mailbox || 'INBOX' });
+}));
+app.post('/api/accounts/:id/folders', wrap(async (req, res) => {
+  const a = accountOr404(req.params.id);
+  const name = String(req.body?.name || '').trim();
+  if (!name || /[\r\n*%]/.test(name)) throw new Error('Enter a folder name.');
+  // "Press/Covered" means a sub-folder, whatever separator this server uses (often "." or "/").
+  const existing = await listFolders(a, core.passwordFor(a)).catch(imapFail(a));
+  const sep = existing.find((f) => f.path === 'INBOX')?.delimiter || existing[0]?.delimiter || '/';
+  const wanted = name.split(/[\/\\]/).map((x) => x.trim()).filter(Boolean).join(sep);
+  if (existing.some((f) => f.path.toLowerCase() === wanted.toLowerCase())) return res.json({ path: existing.find((f) => f.path.toLowerCase() === wanted.toLowerCase()).path, folders: existing });
+  const path = await createFolder(a, core.passwordFor(a), wanted).catch(imapFail(a));
+  res.json({ path, folders: await listFolders(a, core.passwordFor(a)).catch(imapFail(a)) });
+}));
+app.put('/api/accounts/:id/pickup-folder', wrap(async (req, res) => {
+  const a = accountOr404(req.params.id);
+  const folder = String(req.body?.folder || '').trim();
+  if (folder && folder === (a.mailbox || 'INBOX')) throw new Error("That's the folder BreezeMail scans. Choose a different one.");
+  if (folder) {
+    const folders = await listFolders(a, core.passwordFor(a)).catch(imapFail(a));
+    if (!folders.some((f) => f.path === folder)) throw new Error(`${folder} doesn't exist in ${a.email} any more.`);
+  }
+  core.setPickupFolder(a.id, folder);
+  res.json(core.publicAccount(core.getAccount(a.id)));
+}));
 app.post('/api/scan', wrap(async (req, res) => res.json(await core.scanAll())));
 app.post('/api/mails/:key/interested', wrap(async (req, res) => res.json(await core.markInterested(req.params.key))));
 app.post('/api/mails/:key/pickup', wrap(async (req, res) => res.json(await core.pickUp(req.params.key))));

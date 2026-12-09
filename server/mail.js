@@ -5,9 +5,11 @@ import { simpleParser } from 'mailparser';
 import { classify } from './classifier.js';
 import { extractLinks, pickPressKitLinks, normaliseBodies } from './links.js';
 
-// IMPORTANT CONTRACT: the only change BreezeMail ever makes to a mailbox is adding
-// the \Seen flag (mark as read). imapflow fetches bodies with BODY.PEEK, so scanning
-// never changes read state, and nothing is ever moved, deleted, flagged or sent.
+// IMPORTANT CONTRACT: BreezeMail changes a mailbox in only two ways: adding the \Seen
+// flag (mark as read) when you act on an email, and, only if you choose a folder for
+// an account, moving an email you pick up into that folder. imapflow fetches bodies
+// with BODY.PEEK, so scanning never changes read state, and nothing is ever deleted,
+// flagged or sent.
 
 const LARGE_BYTES = 4 * 1024 * 1024;
 
@@ -143,6 +145,43 @@ export async function markRead(account, password, mail) {
   await withMailbox(account, password, async (c, uidValidity) => {
     if (mail.uidValidity !== uidValidity) throw new Error('Mailbox changed on the server; rescan and try again.');
     await c.messageFlagsAdd(String(mail.uid), ['\\Seen'], { uid: true });
+  });
+}
+
+/** The account's folders: [{ path, name, depth, specialUse }], in server order. */
+export async function listFolders(account, password) {
+  const c = client(account, password);
+  await c.connect();
+  try {
+    const list = await c.list();
+    return list
+      .filter((f) => !(f.flags instanceof Set ? f.flags.has('\\Noselect') || f.flags.has('\\NonExistent') : false))
+      .map((f) => ({ path: f.path, name: f.name, depth: f.delimiter ? f.path.split(f.delimiter).length - 1 : 0, specialUse: f.specialUse || '', delimiter: f.delimiter || '/' }))
+      .sort((a, b) => (a.path === 'INBOX' ? -1 : b.path === 'INBOX' ? 1 : a.path.localeCompare(b.path, undefined, { sensitivity: 'base', numeric: true })));
+  } finally {
+    await c.logout().catch(() => c.close());
+  }
+}
+
+/** Creates a folder (e.g. "Press/Covered"). Returns its path. */
+export async function createFolder(account, password, path) {
+  const c = client(account, password);
+  await c.connect();
+  try {
+    const r = await c.mailboxCreate(path);
+    return r?.path || path;
+  } finally {
+    await c.logout().catch(() => c.close());
+  }
+}
+
+/** Moves an email into `folder` (only when you've chosen one for the account). */
+export async function moveToFolder(account, password, mail, folder) {
+  return withMailbox(account, password, async (c, uidValidity) => {
+    if (mail.uidValidity !== uidValidity) throw new Error('Mailbox changed on the server; rescan and try again.');
+    const r = await c.messageMove(String(mail.uid), folder, { uid: true });
+    if (!r) throw new Error(`Your mail server couldn't move it to ${folder}. Check the folder still exists.`);
+    return r;
   });
 }
 

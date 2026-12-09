@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.10.0] - 2026-12-09
+
+- Move emails you pick up into a folder in your mailbox: on the Accounts page, press After pick up and choose a folder (or create one, e.g. Press/Covered). Each account has its own choice; by default emails stay where they are.
+- BreezeMail keeps its own copy, so the article, email and press kit still work after the email is moved, and emails show where they were moved to.
+- If a move fails, the pick-up still goes ahead and BreezeMail tells you why.
+
 ## [0.9.2] - 2026-12-09
 
 - Emails now show as their senders designed them (images, layout, buttons, links), with a Plain text switch. They're shown safely: scripts and forms are removed and blocked.

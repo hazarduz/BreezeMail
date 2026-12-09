@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS articles (
 );
 `);
 // Columns added in later versions.
-for (const [table, col, type] of [['articles', 'wp_id', 'INTEGER'], ['articles', 'wp_link', 'TEXT'], ['articles', 'wp_edit_link', 'TEXT'], ['articles', 'wp_status', 'TEXT'], ['articles', 'wp_sent_at', 'TEXT']]) {
+for (const [table, col, type] of [['articles', 'wp_id', 'INTEGER'], ['articles', 'wp_link', 'TEXT'], ['articles', 'wp_edit_link', 'TEXT'], ['articles', 'wp_status', 'TEXT'], ['articles', 'wp_sent_at', 'TEXT'], ['accounts', 'pickup_folder', 'TEXT'], ['mails', 'moved_to', 'TEXT']]) {
   const has = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
   if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
 }
@@ -96,7 +96,7 @@ export function rowToMail(r, { withBody = true } = {}) {
     key: r.key, accountId: r.account_id, uid: r.uid, uidValidity: r.uid_validity,
     fromName: r.from_name || '', fromEmail: r.from_email || '', subject: r.subject || '(no subject)', date: r.date,
     preview: r.preview || '', category: r.category, confidence: r.confidence, manualCategory: !!r.manual_category,
-    seenOnServer: !!r.seen_on_server, status: r.status, downloadFolder: r.download_folder, partial: !!r.partial,
+    seenOnServer: !!r.seen_on_server, status: r.status, downloadFolder: r.download_folder, partial: !!r.partial, movedTo: r.moved_to || '',
   };
   for (const c of JSON_COLS) m[c.replace(/_([a-z])/g, (_, x) => x.toUpperCase())] = JSON.parse(r[c] || '[]');
   if (withBody) {

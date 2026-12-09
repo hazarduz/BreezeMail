@@ -6,7 +6,7 @@ import { saveZip } from './folders.js';
 import { EventEmitter } from 'node:events';
 import { db, getSettings, getSetting, setSetting, rowToMail } from './db.js';
 import { decrypt, encrypt } from './crypto.js';
-import { scanAccount, fetchFull, markRead, buildMail } from './mail.js';
+import { scanAccount, fetchFull, markRead, buildMail, moveToFolder } from './mail.js';
 import { downloadAssets } from './downloader.js';
 import { writeArticle, splitTitle, aiProvider } from './writer.js';
 import { sendPost, pickFeaturedImage, UPLOADABLE } from './wordpress.js';
@@ -34,8 +34,13 @@ export const listAccounts = () => db.prepare('SELECT * FROM accounts ORDER BY cr
 export const getAccount = (id) => db.prepare('SELECT * FROM accounts WHERE id = ?').get(id);
 export const publicAccount = (a) => ({
   id: a.id, email: a.email, displayName: a.display_name, imapHost: a.imap_host, imapPort: a.imap_port,
-  secure: !!a.secure, username: a.username, mailbox: a.mailbox, hasPassword: !!a.password_enc,
+  secure: !!a.secure, username: a.username, mailbox: a.mailbox, hasPassword: !!a.password_enc, pickupFolder: a.pickup_folder || '',
 });
+export const passwordFor = (a) => passwordOf(a);
+export function setPickupFolder(id, folder) {
+  db.prepare('UPDATE accounts SET pickup_folder = ? WHERE id = ?').run(folder || null, id);
+  changed('accounts');
+}
 function passwordOf(a) {
   const pw = decrypt(a.password_enc);
   if (!pw) throw new Error(`No password saved for ${a.email}. Edit the account to add one.`);
@@ -96,7 +101,7 @@ if (!getSetting('repaired:htmlBodies')) {
 
 export function listMails() {
   return db.prepare(`SELECT key, account_id, uid, uid_validity, from_name, from_email, subject, date, preview, category, confidence,
-    manual_category, seen_on_server, status, attachment_names, press_kit_links, download_folder, downloaded_files, manual_links, partial
+    manual_category, seen_on_server, status, attachment_names, press_kit_links, download_folder, downloaded_files, manual_links, partial, moved_to
     FROM mails ORDER BY date DESC LIMIT 5000`).all().map((r) => rowToMail(r, { withBody: false }));
 }
 export const getMail = (key) => rowToMail(db.prepare('SELECT * FROM mails WHERE key = ?').get(key));
@@ -167,6 +172,7 @@ export async function markInterested(key) {
   const account = getAccount(mail.accountId);
   if (!account) throw new Error('That account no longer exists.');
   const pw = passwordOf(account);
+  if (mail.movedTo) throw Object.assign(new Error(`This email was moved to ${mail.movedTo} on your mail server, so BreezeMail can't fetch it again.`), { userFacing: true });
   try {
     setBusy(key, 'Marking as read…');
     await markRead(account, pw, mail);
@@ -217,6 +223,23 @@ export function requireWriter() {
   return ai;
 }
 
+async function moveIfChosen(mail) {
+  const account = getAccount(mail.accountId);
+  const folder = account?.pickup_folder;
+  if (!folder || mail.movedTo) return {};
+  if (folder === (account.mailbox || 'INBOX')) return {};
+  try {
+    setBusy(mail.key, `Moving to ${folder}…`);
+    await moveToFolder(account, passwordOf(account), mail, folder);
+    updateMail(mail.key, { moved_to: folder, seen_on_server: 1 });
+    return { movedTo: folder };
+  } catch (e) {
+    return { moveError: `Picked up, but couldn't move it to ${folder}: ${e.message}` };
+  } finally {
+    setBusy(mail.key, null);
+  }
+}
+
 /** "Pick up": mark read, grab assets, and have the AI write a draft post. */
 export async function pickUp(key) {
   requireWriter();
@@ -229,7 +252,10 @@ export async function pickUp(key) {
   }
   updateMail(key, { status: 'pickedUp' });
   const art = startArticle(key);
-  return { mail: getMail(key), articleId: art, ...zip };
+  // Tidy the real inbox, if you chose a folder for this account. BreezeMail keeps
+  // its own copy, so the article, email and press kit all still work afterwards.
+  const moved = await moveIfChosen(getMail(key));
+  return { mail: getMail(key), articleId: art, ...zip, ...moved };
 }
 
 // ---------- WordPress ----------

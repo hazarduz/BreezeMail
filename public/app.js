@@ -366,7 +366,7 @@ function mailDetail(key, standalone) {
           ${S.state.categories.map((c) => `<option value="${c.id}" ${c.id === listItem.category ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
         </select>
       <span class="grow"></span>
-      ${listItem.seenOnServer ? `<span class="mini">${icon('read', 14)} Read in inbox</span>` : `<span class="mini">${icon('mail', 14)} Unread in inbox</span>`}
+      ${listItem.movedTo ? `<span class="mini">${icon('folder', 14)} Moved to ${esc(listItem.movedTo)}</span>` : listItem.seenOnServer ? `<span class="mini">${icon('read', 14)} Read in inbox</span>` : `<span class="mini">${icon('mail', 14)} Unread in inbox</span>`}
     </div>
     <h1>${esc(m.subject)}</h1>
     <div class="row">
@@ -511,14 +511,16 @@ function accountsPage() {
   return `<div class="page"><div class="page-inner">
     <div class="row" style="margin-bottom:18px"><div class="page-title grow" style="margin:0">Email accounts</div>
       <button class="btn btn-primary" data-action="add-account">${icon('plus', 18)} Add account</button></div>
-    ${!accs.length ? emptyState('at', 'Add your first inbox', 'BreezeMail connects over IMAP. It only reads your mail, and the one change it ever makes is marking an email as read when you act on it.')
+    ${!accs.length ? emptyState('at', 'Add your first inbox', 'BreezeMail connects over IMAP. It reads your mail and marks emails as read when you act on them. Optionally, it can also move emails you pick up into a folder you choose.')
       : `<div class="stack">${accs.map((a) => {
         const n = S.mails.filter((m) => m.accountId === a.id).length;
-        return `<div class="card pad row">${avatar(a.displayName || a.email, a.email)}
+        return `<div class="card pad row account-card">${avatar(a.displayName || a.email, a.email)}
           <div class="grow"><div style="font-weight:750">${esc(a.displayName || a.email)}</div>
           <div class="muted small ellipsis">${esc(a.email)} · ${esc(a.imapHost)}:${a.imapPort} · ${n} emails</div></div>
           <button class="icon-btn" title="Edit" data-action="edit-account" data-id="${esc(a.id)}">${icon('edit')}</button>
-          <button class="icon-btn" title="Remove" data-action="remove-account" data-id="${esc(a.id)}">${icon('trash')}</button></div>`;
+          <button class="icon-btn" title="Remove" data-action="remove-account" data-id="${esc(a.id)}">${icon('trash')}</button>
+          <div class="account-pickup small"><span class="muted">After pick up:</span>
+            <button class="chip" data-action="pickup-folder" data-id="${esc(a.id)}">${icon('folder', 16)} ${a.pickupFolder ? `Move to <b>${esc(a.pickupFolder)}</b>` : `Leave in ${esc(a.mailbox || 'INBOX')}`}</button></div></div>`;
       }).join('')}</div>`}
   </div></div>`;
 }
@@ -870,6 +872,42 @@ function renderFolderPicker() {
     <button class="btn btn-primary" data-action="picker-select" ${p.writable ? '' : 'disabled'}>Select this folder</button></div>`);
 }
 
+// ---------------------------------------------------------------- "after pick up, move to…" (mail server folders)
+async function openPickupFolders(id) {
+  const a = S.state.accounts.find((x) => x.id === id);
+  S.mailFolders = { id, loading: true, choice: a.pickupFolder || '' };
+  renderPickupFolders();
+  try {
+    const r = await api(`/api/accounts/${enc(id)}/folders`);
+    Object.assign(S.mailFolders, { loading: false, folders: r.folders, scanned: r.scanned });
+  } catch (e) {
+    Object.assign(S.mailFolders, { loading: false, folders: [], error: e.message });
+  }
+  renderPickupFolders();
+}
+function renderPickupFolders() {
+  const st = S.mailFolders;
+  if (!st) return;
+  const a = S.state.accounts.find((x) => x.id === st.id);
+  const scanned = st.scanned || a.mailbox || 'INBOX';
+  const row = (value, label, { depth = 0, disabled = false, note = '' } = {}) => `<label class="folder-row ${disabled ? 'disabled' : ''}" style="padding-left:${12 + depth * 18}px">
+      <input type="radio" name="pickupFolder" value="${esc(value)}" ${st.choice === value ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
+      ${icon(value ? 'folder' : 'inbox', 18)}<span class="grow ellipsis">${label}</span>${note ? `<span class="muted tiny">${note}</span>` : ''}</label>`;
+  modal(`<div class="modal-body folder-picker">
+    <h2 style="margin:0 0 4px;font-size:20px">After you pick up an email</h2>
+    <div class="muted small" style="margin-bottom:12px">Choose where it goes in <b>${esc(a.email)}</b>. BreezeMail keeps its own copy, so the article, email and press kit still work after it's moved.</div>
+    ${st.error ? `<div class="small" style="color:var(--danger);margin:6px 0">${esc(st.error)}</div>` : ''}
+    ${st.loading ? '<div class="muted small" style="padding:14px"><span class="spinner"></span> Loading your folders…</div>' : `
+    <form data-form="pickup-folder"><div class="folder-list">
+      ${row('', `Leave it in ${esc(scanned)} <span class="muted">(just marked as read)</span>`)}
+      ${(st.folders || []).filter((f) => f.path !== scanned).map((f) => row(f.path, esc(f.name), { depth: f.depth, note: f.specialUse === '\\Trash' ? 'trash' : f.specialUse === '\\Junk' ? 'junk' : f.specialUse === '\\Sent' ? 'sent' : '' })).join('')}
+    </div></form>
+    <form class="row" data-form="mail-folder-new" style="margin-top:10px"><input class="input grow" name="name" placeholder="New folder, e.g. Press/Covered" autocomplete="off" aria-label="New folder name"><button class="btn btn-tonal">${icon('plus', 18)} Create</button></form>`}
+  </div>
+  <div class="modal-foot"><button class="btn btn-ghost" data-action="close-modal">Cancel</button>
+    <button class="btn btn-primary" data-action="pickup-folder-save" ${st.loading || st.error ? 'disabled' : ''}>Save</button></div>`);
+}
+
 // ---------------------------------------------------------------- modals
 function modal(html) {
   $('#modal-root').innerHTML = `<div class="modal-backdrop" data-backdrop><div class="modal">${html}</div></div>`;
@@ -1059,6 +1097,21 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'toggle-group': S.ui.group = !S.ui.group; render(); break;
+    case 'pickup-folder': openPickupFolders(id); break;
+    case 'pickup-folder-save': {
+      const st = S.mailFolders;
+      const folder = document.querySelector('input[name=pickupFolder]:checked')?.value ?? st.choice;
+      t.disabled = true;
+      try {
+        await api(`/api/accounts/${enc(st.id)}/pickup-folder`, { method: 'PUT', body: { folder } });
+        closeModal();
+        S.mailFolders = null;
+        toast(folder ? `Emails you pick up will be moved to ${folder}.` : 'Emails you pick up will stay where they are.');
+        S.state = await api('/api/state');
+        render();
+      } catch (err) { toast(err.message, true); t.disabled = false; }
+      break;
+    }
     case 'body-view': S.ui.plainText = t.dataset.plain === '1'; render(); break;
     case 'ai-key-remove': {
       const provider = t.dataset.provider;
@@ -1139,6 +1192,8 @@ document.addEventListener('click', async (e) => {
       try {
         const r = await api(`/api/mails/${enc(key)}/pickup`, { method: 'POST' });
         if (r.savedZipError) toast(r.savedZipError, true);
+        if (r.moveError) toast(r.moveError, true);
+        else if (r.movedTo) toast(`Moved to ${r.movedTo} in your mailbox.`);
         toast(`${providerName(S.state.settings.aiProvider)} is writing your draft.`);
         go(`#/article/${enc(r.articleId)}`);
       } catch (err) { toast(err.message, true); }
@@ -1375,6 +1430,16 @@ document.addEventListener('submit', async (e) => {
         render();
         await api('/api/ai/ollama/pull', { method: 'POST', body: { model: data.model } }).catch((err) => { S.ollamaPull = null; render(); throw err; });
         break;
+      case 'mail-folder-new': {
+        const st = S.mailFolders;
+        if (!data.name.trim()) break;
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>'; }
+        const r = await api(`/api/accounts/${enc(st.id)}/folders`, { method: 'POST', body: { name: data.name } }).finally(() => { if (btn) btn.disabled = false; });
+        Object.assign(st, { folders: r.folders, choice: r.path });
+        toast(`Created ${r.path}.`);
+        renderPickupFolders();
+        break;
+      }
       case 'picker-path':
         await pickerGo(data.path);
         break;
