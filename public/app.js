@@ -429,6 +429,15 @@ function articlesPage() {
   </div></div>`;
 }
 
+// The press kit of the email an article was written from: download it, grab it if it wasn't fetched yet, or save it to the server folder.
+function pressKitButtons(a) {
+  const id = esc(a.id);
+  if (!a.kit_folder) return `<button class="btn btn-tonal kit-btn" data-action="kit-get" data-id="${id}" title="Find and download this email's press kit and images">${icon('download', 18)} Get press kit</button>`;
+  if (!a.kit_files) return `<button class="btn btn-tonal kit-btn" data-go="#/mail/${enc(a.mail_key)}" title="No press kit or images were found in this email. Open it to add a press kit link by hand.">${icon('download', 18)} No press kit found</button>`;
+  return `<a class="btn btn-tonal kit-btn" href="/api/mails/${enc(a.mail_key)}/zip" download title="Download every file and image from this email's press kit as a .zip">${icon('zip', 18)} Press kit <span class="muted">(${a.kit_files} file${a.kit_files === 1 ? '' : 's'})</span></a>
+    ${S.state.settings.serverZipFolder ? `<button class="icon-btn" title="Save the press kit .zip to ${esc(S.state.settings.serverZipFolder)}" data-action="save-zip" data-key="${esc(a.mail_key)}">${icon('folder')}</button>` : ''}`;
+}
+
 function articlePage(id) {
   const a = S.articles.find((x) => x.id === id);
   if (!a) return `<div class="page">${emptyState('spark', 'Article not found', 'It may have been deleted.')}</div>`;
@@ -444,6 +453,7 @@ function articlePage(id) {
       <button class="icon-btn" title="Copy as plain text" data-action="copy-txt" data-id="${esc(a.id)}">${icon('news')}</button>
       ${a.state === 'ready' ? `<button class="icon-btn" title="Copy for WordPress (keeps formatting)" data-action="copy-wp" data-id="${esc(a.id)}">${icon('send')}</button>` : ''}
       ${!writing ? `<button class="icon-btn" title="Regenerate" data-action="regen" data-id="${esc(a.id)}">${icon('refresh')}</button>` : ''}
+      ${pressKitButtons(a)}
       ${a.state === 'ready' && S.state.settings.wpUrl && S.state.settings.hasWpPassword && !S.ui.editing ? `<button class="btn btn-primary wp-btn" data-action="wp-send" data-id="${esc(a.id)}">${icon('send', 18)} ${a.wp_id ? 'Update on WordPress' : 'Send to WordPress'}</button>` : ''}
       <button class="icon-btn" title="View source email" data-go="#/mail/${enc(a.mail_key)}">${icon('mail')}</button>
       <button class="icon-btn" title="Delete" data-action="delete-article" data-id="${esc(a.id)}">${icon('trash')}</button>
@@ -1026,6 +1036,22 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'wp-send': openSendToWordPress(id); break;
+    case 'kit-get': {
+      const a = S.articles.find((x) => x.id === id);
+      t.disabled = true;
+      t.innerHTML = '<span class="spinner"></span> Getting press kit…';
+      try {
+        const m = await api(`/api/mails/${enc(a.mail_key)}/interested`, { method: 'POST' });
+        if (m.savedZipError) toast(m.savedZipError, true);
+        S.articles = await api('/api/articles');
+        if (m.downloadedFiles.length) {
+          toast(`${m.downloadedFiles.length} file${m.downloadedFiles.length === 1 ? '' : 's'} found. Downloading the press kit…`);
+          triggerDownload(`/api/mails/${enc(a.mail_key)}/zip`);
+        } else toast('No press kit or images were found in this email.', true);
+      } catch (err) { toast(err.message, true); }
+      render();
+      break;
+    }
     case 'wp-cats-reload': loadWpCategories(true); break;
     case 'wp-cancel': S.wpPending = null; render(); break;
     case 'wp-recheck': {
@@ -1142,7 +1168,7 @@ document.addEventListener('click', async (e) => {
       break;
     case 'save-zip': {
       t.disabled = true;
-      t.innerHTML = '<span class="spinner"></span> Saving…';
+      t.innerHTML = t.classList.contains('icon-btn') ? '<span class="spinner"></span>' : '<span class="spinner"></span> Saving…';
       try {
         const r = await api(`/api/mails/${enc(key)}/save-zip`, { method: 'POST' });
         toast(`Saved ${r.file}`);

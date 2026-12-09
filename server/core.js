@@ -242,8 +242,14 @@ export async function sendToWordPress(articleId, { status, category, image } = {
 }
 
 // ---------- articles ----------
-export const listArticles = () => db.prepare(`SELECT a.*, m.subject AS mail_subject, m.from_name, m.from_email, m.category
-  FROM articles a LEFT JOIN mails m ON m.key = a.mail_key ORDER BY a.created_at DESC`).all();
+export const listArticles = () => db.prepare(`SELECT a.*, m.subject AS mail_subject, m.from_name, m.from_email, m.category,
+    m.download_folder AS kit_folder, m.downloaded_files AS kit_files
+  FROM articles a LEFT JOIN mails m ON m.key = a.mail_key ORDER BY a.created_at DESC`).all()
+  .map(({ kit_files: files, ...a }) => {
+    let n = 0;
+    try { n = JSON.parse(files || '[]').length; } catch { /* ignore */ }
+    return { ...a, kit_files: n };
+  });
 export const getArticle = (id) => db.prepare('SELECT * FROM articles WHERE id = ?').get(id);
 export function updateArticle(id, { title, body }) {
   db.prepare('UPDATE articles SET title = COALESCE(?, title), body = COALESCE(?, body) WHERE id = ?').run(title ?? null, body ?? null, id);

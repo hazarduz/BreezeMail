@@ -3,6 +3,11 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.9.1] - 2026-12-09
+
+- Download the press kit from the article page: a Press kit button (showing how many files) downloads every file and image from the original email as a .zip.
+- If the press kit wasn't fetched yet, Get press kit finds and downloads it from the article page. With a server folder set, a folder button saves the .zip there too.
+
 ## [0.9.0] - 2026-12-09
 
 - Saving to a NAS works like your other containers: BreezeMail now stays in the users group (100), as linuxserver.io images do, which Synology, QNAP and Unraid shares are usually writable by.
