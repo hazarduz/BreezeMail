@@ -9,9 +9,9 @@ import { decrypt, encrypt } from './crypto.js';
 import { scanAccount, fetchFull, markRead, buildMail, moveToFolder } from './mail.js';
 import { downloadAssets } from './downloader.js';
 import { writeArticle, splitTitle, aiProvider } from './writer.js';
-import { sendPost, pickFeaturedImage, UPLOADABLE } from './wordpress.js';
+import { sendPost, sendDraft, articleHtml, pickFeaturedImage, UPLOADABLE } from './wordpress.js';
 import { fetchStyleSamples } from './style.js';
-import { looksLikeHtml, normaliseBodies, extractLinks, pickPressKitLinks } from './links.js';
+import { looksLikeHtml, normaliseBodies, extractLinks, pickPressKitLinks, sanitizeEmailHtml } from './links.js';
 
 /** Live events for connected browsers (SSE). */
 export const bus = new EventEmitter();
@@ -101,7 +101,7 @@ if (!getSetting('repaired:htmlBodies')) {
 
 export function listMails() {
   return db.prepare(`SELECT key, account_id, uid, uid_validity, from_name, from_email, subject, date, preview, category, confidence,
-    manual_category, seen_on_server, status, attachment_names, press_kit_links, download_folder, downloaded_files, manual_links, partial, moved_to
+    manual_category, seen_on_server, status, attachment_names, press_kit_links, download_folder, downloaded_files, manual_links, partial, moved_to, wp_edit_link, wp_sent_at
     FROM mails ORDER BY date DESC LIMIT 5000`).all().map((r) => rowToMail(r, { withBody: false }));
 }
 export const getMail = (key) => rowToMail(db.prepare('SELECT * FROM mails WHERE key = ?').get(key));
@@ -259,10 +259,24 @@ export async function pickUp(key) {
 }
 
 // ---------- WordPress ----------
+/** How BreezeMail is connected to WordPress: 'key' (Mail app key), 'password' (Application Password) or ''. */
+export function wpMode() {
+  const s = getSettings();
+  if (!s.wpUrl) return '';
+  if (s.wpMethod === 'key') return getSecret('wordpress-key') ? 'key' : '';
+  return s.wpUser && getSecret('wordpress') ? 'password' : '';
+}
 export const wpConn = () => {
   const s = getSettings();
-  return { url: s.wpUrl, user: s.wpUser, password: getSecret('wordpress') };
+  return { mode: wpMode(), url: s.wpUrl, user: s.wpUser, password: getSecret('wordpress'), key: getSecret('wordpress-key'), appId: s.wpAppId };
 };
+/** Who sent the email, for the "From email" box beside a draft. */
+const mailSource = (mail) => mail && {
+  from: mail.fromName && mail.fromEmail ? `${mail.fromName} <${mail.fromEmail}>` : mail.fromEmail || mail.fromName,
+  subject: mail.subject,
+  date: mail.date,
+};
+const notConnected = () => Object.assign(new Error('Connect your WordPress site in Settings → WordPress first.'), { userFacing: true });
 
 /** Images from the email's press kit that could be the featured image, best guess first. */
 export function articleImages(articleId) {
@@ -287,12 +301,37 @@ export async function sendToWordPress(articleId, { status, category, image } = {
     const f = path.join(dir, path.basename(String(image)));
     if (f.startsWith(config.downloadsDir + path.sep) && fs.existsSync(f)) imageFile = f;
   }
+  const conn = wpConn();
+  if (!conn.mode) throw notConnected();
   const st = ['draft', 'pending', 'publish'].includes(status) ? status : s.wpStatus || 'draft';
   const cat = Number(category ?? s.wpCategory) || 0;
-  const r = await sendPost(wpConn(), { title: a.title, body: a.body, status: st, categories: cat ? [cat] : [], imageFile, existingId: a.wp_id });
+  const r = conn.mode === 'key'
+    // Mail app keys only make new drafts (no updates, images or categories).
+    ? await sendDraft(conn, { title: a.title, content: articleHtml(a.body), source: mailSource(mail) })
+    : await sendPost(conn, { title: a.title, body: a.body, status: st, categories: cat ? [cat] : [], imageFile, existingId: a.wp_id });
   db.prepare('UPDATE articles SET wp_id=?, wp_link=?, wp_edit_link=?, wp_status=?, wp_sent_at=? WHERE id=?')
     .run(r.id, r.link, r.editLink, r.status, new Date().toISOString(), a.id);
   changed('articles');
+  return r;
+}
+
+/**
+ * Sends the email itself (or the part you selected) to WordPress as a draft.
+ * Only with a Mail app key: that's what the email drafts plugin is for.
+ */
+export async function sendMailToWordPress(key, { title, content } = {}) {
+  const mail = getMail(key);
+  if (!mail) throw Object.assign(new Error('Email not found.'), { userFacing: true });
+  const conn = wpConn();
+  if (conn.mode !== 'key') throw notConnected();
+  let body = String(content || '').trim();
+  if (!body) {
+    body = mail.bodyHtml ? sanitizeEmailHtml(mail.bodyHtml) : mail.bodyText;
+    if (Buffer.byteLength(body) > 500_000) body = mail.bodyText; // the site's limit; the text alone is far smaller
+  }
+  if (!body.trim()) throw Object.assign(new Error('This email has no text to send.'), { userFacing: true });
+  const r = await sendDraft(conn, { title: String(title || '').trim() || mail.subject, content: body, source: mailSource(mail) });
+  updateMail(key, { wp_edit_link: r.editLink, wp_sent_at: new Date().toISOString() });
   return r;
 }
 

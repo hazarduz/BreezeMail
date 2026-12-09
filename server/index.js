@@ -14,7 +14,7 @@ import * as core from './core.js';
 import { listModels } from './gemini.js';
 import { PROVIDERS, providerReady, listProviderModels } from './writer.js';
 import { pullOllamaModel } from './openai-compat.js';
-import { testWordPress, listCategories, normaliseSiteUrl, discoverSite } from './wordpress.js';
+import { testWordPress, listCategories, normaliseSiteUrl, discoverSite, checkDraftKey, KEY_PATTERN, APP_ID_PATTERN, WordPressError } from './wordpress.js';
 import { browse, makeFolder, checkWritableFolder, diagnoseFolder, whoAmI } from './folders.js';
 
 const app = express();
@@ -104,7 +104,7 @@ const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => re
 // ---------- state ----------
 function publicSettings() {
   const s = getSettings();
-  return { ...s, hasAnthropicKey: !!core.getSecret('anthropic'), hasGeminiKey: !!core.getSecret('gemini'), aiKeys: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, !!core.getSecret(p)])), aiProviders: PROVIDERS, hasGithubToken: !!core.getSecret('github'), hasWpPassword: !!core.getSecret('wordpress'), loginEmail: loginEmail(), updateMode: config.updateMode, runningAs: whoAmI() };
+  return { ...s, hasAnthropicKey: !!core.getSecret('anthropic'), hasGeminiKey: !!core.getSecret('gemini'), aiKeys: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, !!core.getSecret(p)])), aiProviders: PROVIDERS, hasGithubToken: !!core.getSecret('github'), hasWpPassword: !!core.getSecret('wordpress'), wpMode: core.wpMode(), loginEmail: loginEmail(), updateMode: config.updateMode, runningAs: whoAmI() };
 }
 app.get('/api/state', (req, res) => {
   res.json({
@@ -373,17 +373,32 @@ let wpPending = ''; // site being connected, between "Connect" and "Approve"
 app.put('/api/wordpress', wrap(async (req, res) => {
   const b = req.body || {};
   if (b.disconnect) {
-    saveSettings({ wpUrl: '', wpUser: '', wpCategory: 0 });
+    saveSettings({ wpUrl: '', wpUser: '', wpCategory: 0, wpMethod: '' });
     core.setSecret('wordpress', '');
+    core.setSecret('wordpress-key', '');
     core.bus.emit('event', { type: 'changed', what: 'settings' });
     return res.json({ settings: publicSettings() });
   }
   const url = normaliseSiteUrl(b.url);
+  if (b.mode === 'key') {
+    // A Mail app key from the email drafts plugin (Users → Profile → Mail app key).
+    const appId = String(b.appId || '').trim();
+    const key = String(b.key || '').trim() || (normaliseSiteUrl(getSettings().wpUrl) === url ? core.getSecret('wordpress-key') : '');
+    if (!url) throw new WordPressError('Enter your site address.');
+    if (!APP_ID_PATTERN.test(appId)) throw new WordPressError('The App ID is 3 to 64 letters, numbers, dots, dashes or underscores, exactly as you typed it in WordPress.');
+    if (!KEY_PATTERN.test(key)) throw new WordPressError('That doesn\'t look like a Mail app key. It starts with cnk_ followed by 64 letters and numbers: copy the whole thing.');
+    const who = await checkDraftKey({ url, key, appId });
+    saveSettings({ wpUrl: url, wpUser: who.name, wpMethod: 'key', wpAppId: appId });
+    core.setSecret('wordpress-key', key);
+    wpPending = '';
+    core.bus.emit('event', { type: 'changed', what: 'settings' });
+    return res.json({ settings: publicSettings(), ...who });
+  }
   const user = String(b.user || '').trim();
   const password = String(b.password || '').trim() || core.getSecret('wordpress');
   if (!url || !user || !password) throw new Error('Enter your site address, WordPress username and an application password.');
   const who = await testWordPress({ url, user, password });
-  saveSettings({ wpUrl: url, wpUser: user });
+  saveSettings({ wpUrl: url, wpUser: user, wpMethod: '' });
   wpPending = '';
   core.setSecret('wordpress', password);
   core.bus.emit('event', { type: 'changed', what: 'settings' });
@@ -406,7 +421,7 @@ app.get('/api/wordpress/callback', async (req, res) => {
     const url = normaliseSiteUrl(siteUrl || wpPending);
     if (!wpPending || normaliseSiteUrl(wpPending) !== url) throw new Error('That approval was for a different site. Start again from Settings → WordPress.');
     const who = await testWordPress({ url, user, password });
-    saveSettings({ wpUrl: url, wpUser: String(user) });
+    saveSettings({ wpUrl: url, wpUser: String(user), wpMethod: '' });
     core.setSecret('wordpress', String(password));
     wpPending = '';
     core.bus.emit('event', { type: 'changed', what: 'settings' });
@@ -415,9 +430,13 @@ app.get('/api/wordpress/callback', async (req, res) => {
     back({ wpError: core.friendly(e) });
   }
 });
-app.get('/api/wordpress/test', wrap(async (req, res) => res.json(await testWordPress(core.wpConn()))));
+app.get('/api/wordpress/test', wrap(async (req, res) => {
+  const conn = core.wpConn();
+  res.json(conn.mode === 'key' ? await checkDraftKey(conn) : await testWordPress(conn));
+}));
 app.get('/api/wordpress/categories', wrap(async (req, res) => res.json({ categories: await listCategories(core.wpConn()) })));
 app.get('/api/articles/:id/wordpress-images', (req, res) => res.json(core.articleImages(req.params.id)));
+app.post('/api/mails/:key/wordpress', wrap(async (req, res) => res.json(await core.sendMailToWordPress(req.params.key, req.body || {}))));
 app.post('/api/articles/:id/wordpress', wrap(async (req, res) => res.json(await core.sendToWordPress(req.params.id, req.body || {}))));
 app.post('/api/style/fetch', wrap(async (req, res) => res.json({ count: await core.refreshStyleSamples() })));
 

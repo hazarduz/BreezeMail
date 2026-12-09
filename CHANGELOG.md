@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.11.0] - 2026-12-09
+
+- New: connect WordPress with a Mail app key, for sites with the email drafts plugin. It works even when app connections (Application Passwords) are switched off: make a key under Users → Profile → Mail app key and paste it into Settings → WordPress.
+- New: Send to WordPress on emails. It makes a draft from the whole email, or just the part you've selected, with the sender shown beside it in the editor.
+- With a Mail app key, finished articles are sent as drafts in your name. Add the featured image and category in WordPress.
+
 ## [0.10.1] - 2026-12-09
 
 - Fixed: after Pick up and write, the article page could say "Article not found" until you refreshed. It now opens straight onto the draft as it's written.

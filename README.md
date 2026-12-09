@@ -77,6 +77,15 @@ Can't change that setting? **Copy for WordPress** on any article copies it with 
 
 Once connected, every finished article has a **Send to WordPress** button. It creates the post with your chosen status (a **draft** by default, so nothing goes live until you publish it), category, and a featured image picked from the press kit (BreezeMail suggests the key art; you can pick another or none). Bracketed notes such as *[Alex: add your first impressions here]* are highlighted so you spot them in the editor. Sent it already? The button becomes **Update on WordPress** and replaces that same post, and **Edit in WordPress** opens it in your dashboard.
 
+#### Mail app keys (sites with the email drafts plugin)
+
+If your site runs the email drafts plugin (it adds **Mail app key** to **Users → Profile**), BreezeMail can connect with a key instead, even when app connections are switched off. BreezeMail notices the plugin when you press **Connect**, or choose **I have a Mail app key**:
+
+1. In WordPress open **Users → Profile**, type `breezemail` as the app ID under **Mail app key**, and press **Make a key**.
+2. Paste the key (it starts with `cnk_`, and WordPress shows it once) into BreezeMail with the same app ID, and press **Connect**.
+
+The key can only make drafts in your name: it can't sign in, open the admin or publish. Finished articles then get **Send to WordPress**, and every email gets a **Send to WordPress** button too: it makes a draft from the whole email, or just the part you've selected, with the sender, subject and date shown beside the draft in the editor. Your site keeps the text, links and simple formatting (images, tables and styles are removed there), so add the featured image and category in WordPress. Each send makes a new draft. **Revoke** in your WordPress profile stops the key at once.
+
 Your WordPress user needs to be an Author, Editor or Administrator. If BreezeMail says it got a web page instead of the API, a security plugin or firewall (e.g. Wordfence, Cloudflare) is blocking WordPress's REST API for outside apps.
 
 ### Running an AI on your own server (Ollama)

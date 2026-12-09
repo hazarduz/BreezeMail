@@ -275,3 +275,5 @@ form.row.wrap > .btn { flex: none; }
 .folder-row input[type=radio] { accent-color: var(--brand); margin: 0; }
 .folder-row.disabled { opacity: .5; cursor: not-allowed; }
 label.folder-row { cursor: pointer; }
+.wp-mail-sent { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.wp-mail-sent a { color: var(--brand); font-weight: 650; }

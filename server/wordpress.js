@@ -1,6 +1,7 @@
 // Sends articles to a WordPress site through its built-in REST API, signing in
 // with an Application Password (Users → Profile → Application Passwords), so
 // your real password is never stored and the access can be revoked any time.
+// Sites with the email drafts plugin can use a "Mail app key" instead (below).
 import fs from 'node:fs';
 import path from 'node:path';
 import { markdownToPostHtml } from '../public/markdown.js';
@@ -123,10 +124,12 @@ export async function discoverSite(url, { returnUrl = '' } = {}) {
     q.set('success_url', returnUrl);
     q.set('reject_url', returnUrl);
   }
+  // The email drafts plugin offers Mail app keys, which work even with app connections off.
+  const draftKeys = (index.namespaces || []).includes(DRAFT_NAMESPACE);
   if (!authUrl) {
-    return { site: normaliseSiteUrl(index.home || index.url || site), name, disabled: true, fixes: whyAppPasswordsOff(index), authUrl: `${fallbackAuthUrl}?${q}`, returnsAutomatically: q.has('success_url') };
+    return { site: normaliseSiteUrl(index.home || index.url || site), name, draftKeys, disabled: true, fixes: whyAppPasswordsOff(index), authUrl: `${fallbackAuthUrl}?${q}`, returnsAutomatically: q.has('success_url') };
   }
-  return { site: normaliseSiteUrl(index.home || index.url || site), name: decodeEntities(index.name || ''), authUrl: `${authUrl}?${q}`, returnsAutomatically: q.has('success_url') };
+  return { site: normaliseSiteUrl(index.home || index.url || site), name: decodeEntities(index.name || ''), draftKeys, authUrl: `${authUrl}?${q}`, returnsAutomatically: q.has('success_url') };
 }
 
 /**
@@ -231,4 +234,96 @@ export async function sendPost(conn, { title, body, status = 'draft', categories
   post ??= await call(conn, '/posts', json);
   const site = normaliseSiteUrl(conn.url);
   return { id: post.id, link: post.link, editLink: `${site}/wp-admin/post.php?post=${post.id}&action=edit`, status: post.status, imageError };
+}
+
+// ---------- Mail app keys (the "email drafts" plugin) ----------
+// Some sites sign in with Google only and switch Application Passwords off. The
+// email drafts plugin gives each writer a "Mail app key" instead: it can only make
+// drafts in that writer's name, never sign in, open the admin or publish.
+export const DRAFT_NAMESPACE = 'cn/v1';
+export const KEY_PATTERN = /^cnk_[A-Za-z0-9]{64}$/;
+export const APP_ID_PATTERN = /^[A-Za-z0-9._-]{3,64}$/;
+const draftBases = new Map(); // site → base that worked
+
+async function keyFetch(conn, base, route, body) {
+  const key = String(conn.key || '').trim();
+  return fetch(`${base}${route}`, {
+    method: 'POST',
+    redirect: 'follow',
+    signal: AbortSignal.timeout(60_000),
+    headers: {
+      // Some servers drop Authorization before WordPress sees it; the plugin also reads X-CN-Key.
+      Authorization: `Bearer ${key}`,
+      'X-CN-Key': key,
+      'X-CN-App': String(conn.appId || '').trim(),
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+async function keyCall(conn, route, body) {
+  const site = normaliseSiteUrl(conn.url);
+  if (!site || !conn.key || !conn.appId) throw new WordPressError('Set up your WordPress site in Settings → WordPress first.');
+  const bases = draftBases.has(site) ? [draftBases.get(site)] : [`${site}/wp-json/${DRAFT_NAMESPACE}`, `${site}/?rest_route=/${DRAFT_NAMESPACE}`];
+  let last = null;
+  for (const base of bases) {
+    let res;
+    try {
+      res = await keyFetch(conn, base, route, body);
+    } catch (e) {
+      throw new WordPressError(`Couldn't reach ${site} (${e.cause?.code || e.message}).`);
+    }
+    const text = await res.text().catch(() => '');
+    let j = null;
+    try { j = JSON.parse(text); } catch { /* not JSON */ }
+    if (res.ok && j) {
+      draftBases.set(site, base);
+      return j;
+    }
+    // Plain permalinks: /wp-json/ isn't there, so try ?rest_route= before giving up.
+    if (res.status === 404 && (!j || j.code === 'rest_no_route') && base.includes('/wp-json/')) { last = { res, j, text }; continue; }
+    last = { res, j, text };
+    break;
+  }
+  const { res, j, text } = last;
+  if (j?.code === 'rest_no_route' || (res.status === 404 && !j?.code?.startsWith('cn_ed_'))) {
+    throw new WordPressError(`${site} doesn't have the email drafts plugin (or it's switched off), so Mail app keys won't work there.`, 404);
+  }
+  if (j?.message && String(j.code || '').startsWith('cn_ed_')) {
+    // The plugin's messages are written for people. Add what to do next where it helps.
+    const extra = {
+      cn_ed_no_key: ' Paste your Mail app key in Settings → WordPress.',
+      cn_ed_bad_key: ' Make a new key in WordPress (Users → Profile → Mail app key) and paste it into Settings → WordPress.',
+      cn_ed_wrong_app: ' The App ID in Settings → WordPress must match the one you typed when you made the key.',
+    }[j.code] || '';
+    throw new WordPressError(`${j.message.replace(/<[^>]+>/g, '')}${extra}`, res.status);
+  }
+  if (!j && /<html/i.test(text)) {
+    throw new WordPressError(`${site} answered with a web page instead of WordPress's API (error ${res.status}). A security plugin or firewall (e.g. Wordfence, Cloudflare) may be blocking it.`, res.status);
+  }
+  throw new WordPressError(`WordPress error ${res.status}${j?.message ? `: ${j.message}` : ''}`, res.status);
+}
+
+/** Checks a Mail app key. Returns { name, site }. Never retried: wrong keys count towards a lock-out. */
+export async function checkDraftKey(conn) {
+  const r = await keyCall(conn, '/check');
+  return { name: r.user || '', siteName: r.site || '', site: normaliseSiteUrl(conn.url), draftsOnly: true };
+}
+
+/**
+ * Makes a draft from HTML or plain text. The site keeps text, links and simple
+ * formatting only (images, tables and styles are removed there).
+ * Returns { id, link, editLink, status }.
+ */
+export async function sendDraft(conn, { title, content, source }) {
+  const clean = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const body = { title: clean(title, 200) || 'Untitled', content: String(content || '') };
+  if (Buffer.byteLength(body.content) > 500_000) throw new WordPressError('That is too long to send (the limit is 500 KB). Select part of it and try again.', 413);
+  if (source) {
+    const src = Object.fromEntries(Object.entries({ from: source.from, subject: source.subject, date: source.date }).filter(([, v]) => v).map(([k, v]) => [k, clean(v, 500)]));
+    if (Object.keys(src).length) body.source = src;
+  }
+  const r = await keyCall(conn, '/draft', body);
+  return { id: r.id, link: '', editLink: r.edit_url || `${normaliseSiteUrl(conn.url)}/wp-admin/post.php?post=${r.id}&action=edit`, status: r.status || 'draft', imageError: '' };
 }

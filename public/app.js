@@ -392,7 +392,9 @@ function mailDetail(key, standalone) {
       ${listItem.status === 'dismissed'
         ? `<button class="btn btn-ghost" data-action="status" data-status="fresh" data-key="${esc(key)}">${icon('unarchive', 18)} Restore</button>`
         : `<button class="btn btn-ghost" data-action="status" data-status="dismissed" data-key="${esc(key)}" ${busy ? 'disabled' : ''}>${icon('archive', 18)} Dismiss</button>`}
+      ${S.state.settings.wpMode === 'key' ? `<button class="btn btn-ghost" data-action="mail-wp" data-key="${esc(key)}" title="Make a WordPress draft from this email. Select part of the email first to send just that part.">${icon('send', 18)} Send to WordPress</button>` : ''}
     </div>
+    ${listItem.wpEditLink ? `<div class="small muted wp-mail-sent">${icon('done', 14)} Sent to WordPress as a draft${listItem.wpSentAt ? ` · ${esc(new Date(listItem.wpSentAt).toLocaleString())}` : ''} · <a href="${esc(listItem.wpEditLink)}" target="_blank" rel="noopener">Open draft</a></div>` : ''}
     ${busy ? `<div class="progress"><div></div></div><div class="muted small" style="margin-top:6px">${esc(busy)}</div>` : ''}
 
     ${art ? `<a class="article-teaser" href="#/article/${enc(art.id)}"><div>${icon('spark', 24)}<div class="grow">
@@ -420,6 +422,29 @@ function mailDetail(key, standalone) {
     ${emailBody(m)}
   </div>`;
 }
+
+// "Send to WordPress" on an email sends just the selected part, if any. Grab the
+// selection as the button is pressed, before the click can clear it.
+let mailSelection = '';
+function selectedEmailHtml() {
+  const frame = $('.email-frame');
+  const sels = [];
+  try { if (frame?.contentWindow) sels.push([frame.contentWindow.getSelection(), frame.contentDocument]); } catch { /* not readable */ }
+  sels.push([window.getSelection(), document]);
+  for (const [sel, doc] of sels) {
+    if (!sel || sel.isCollapsed || !sel.rangeCount || !sel.toString().trim()) continue;
+    const range = sel.getRangeAt(0);
+    if (doc === document && !range.commonAncestorContainer.parentElement?.closest('.body-text') && !range.commonAncestorContainer.closest?.('.body-text')) continue;
+    const box = doc.createElement('div');
+    box.append(range.cloneContents());
+    // Plain-text view: keep its line breaks as paragraphs.
+    return doc === document ? box.textContent : box.innerHTML;
+  }
+  return '';
+}
+document.addEventListener('pointerdown', (e) => {
+  if (e.target.closest?.('[data-action="mail-wp"]')) mailSelection = selectedEmailHtml();
+}, true);
 
 // The email as its sender designed it (sandboxed: no scripts), or its plain text.
 function emailBody(m) {
@@ -507,7 +532,7 @@ function articlePage(id) {
       ${a.state === 'ready' ? `<button class="icon-btn" title="Copy for WordPress (keeps formatting)" data-action="copy-wp" data-id="${esc(a.id)}">${icon('send')}</button>` : ''}
       ${!writing ? `<button class="icon-btn" title="Regenerate" data-action="regen" data-id="${esc(a.id)}">${icon('refresh')}</button>` : ''}
       ${pressKitButtons(a)}
-      ${a.state === 'ready' && S.state.settings.wpUrl && S.state.settings.hasWpPassword && !S.ui.editing ? `<button class="btn btn-primary wp-btn" data-action="wp-send" data-id="${esc(a.id)}">${icon('send', 18)} ${a.wp_id ? 'Update on WordPress' : 'Send to WordPress'}</button>` : ''}
+      ${a.state === 'ready' && S.state.settings.wpMode && !S.ui.editing ? `<button class="btn btn-primary wp-btn" data-action="wp-send" data-id="${esc(a.id)}">${icon('send', 18)} ${!a.wp_id ? 'Send to WordPress' : S.state.settings.wpMode === 'key' ? 'Send again' : 'Update on WordPress'}</button>` : ''}
       <button class="icon-btn" title="View source email" data-go="#/mail/${enc(a.mail_key)}">${icon('mail')}</button>
       <button class="icon-btn" title="Delete" data-action="delete-article" data-id="${esc(a.id)}">${icon('trash')}</button>
     </div>
@@ -726,7 +751,7 @@ function wpCategoryOptions(selected) {
 const WP_STATUSES = [['draft', 'Draft (you publish it yourself)'], ['pending', 'Pending review'], ['publish', 'Published straight away']];
 
 function wordpressSettings(s) {
-  const connected = s.wpUrl && s.wpUser && s.hasWpPassword;
+  const connected = !!s.wpMode;
   if (!connected) {
     const pend = S.wpPending;
     const head = `<div class="card pad stack"><div class="section-title" style="margin:0">${icon('send')}WordPress</div>`;
@@ -735,7 +760,19 @@ function wordpressSettings(s) {
       <p class="muted small" style="margin:0">Connect your site and finished articles get a <b>Send to WordPress</b> button, which creates the post (as a draft by default) with a press kit image as its featured image.</p>
       <form class="row wrap" data-form="wp-discover"><input class="input grow" name="url" value="${esc(s.wpUrl || '')}" placeholder="https://www.yourwpsite.com" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-label="Site address"><button class="btn btn-primary">Connect</button></form>
       <p class="muted small" style="margin:0">You'll be asked to log in to WordPress the way you normally do (Google sign-in is fine) and approve BreezeMail. No password to make up.</p>
-      <div><button class="btn btn-text" data-action="wp-manual" style="margin-left:-10px">I already have an application password</button></div>
+      <div class="row wrap" style="gap:0"><button class="btn btn-text" data-action="wp-manual" style="margin-left:-10px">I already have an application password</button>
+        <button class="btn btn-text" data-action="wp-key-manual">I have a Mail app key</button></div>
+    </div>`;
+    }
+    if (pend.mode === 'key') return `${head}${wpKeySteps(pend, s)}</div>`;
+    if (pend.disabled && pend.draftKeys) {
+      // App connections are off, but the site's email drafts plugin offers Mail app keys instead.
+      return `${head}${wpKeySteps(pend, s)}
+      <details class="small"><summary class="muted">Prefer the full connection (featured images, categories, publishing)?</summary>
+        <div class="stack" style="gap:10px;margin-top:10px"><div class="muted">That needs WordPress's app connections (“Application Passwords”), which are switched off on ${esc(pend.name || 'your site')}:</div>
+        ${pend.fixes.map((f) => `<div><div style="font-weight:650">${esc(f.title)}</div><div class="muted">${esc(f.steps)}</div></div>`).join('')}
+        <div><button class="btn btn-ghost" data-action="wp-recheck">${icon('refresh', 18)} Check again</button></div></div>
+      </details>
     </div>`;
     }
     if (pend.disabled) {
@@ -763,7 +800,15 @@ function wordpressSettings(s) {
           <label class="field">Password from WordPress<input class="input" name="password" type="password" autocomplete="off" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" required></label>
           <div><button class="btn btn-primary">Finish connecting</button></div>
         </form></div></div>
+      ${pend.draftKeys ? `<p class="muted small" style="margin:0">Your site also offers Mail app keys (drafts only). <button class="btn btn-text" data-action="wp-use-key">Use a Mail app key instead</button></p>` : ''}
     </div>`;
+  }
+  if (s.wpMode === 'key') {
+    return `<div class="card pad stack"><div class="section-title" style="margin:0">${icon('send')}WordPress</div>
+    <div class="row"><div class="grow"><div style="font-weight:650">Connected to ${esc(s.wpUrl.replace(/^https?:\/\//, ''))}</div><div class="muted small">${s.wpUser ? `as ${esc(s.wpUser)}, ` : ''}with a Mail app key (app ID ${esc(s.wpAppId)})</div></div>
+      <button class="btn btn-ghost" data-action="wp-test">Test</button><button class="btn btn-ghost" data-action="wp-disconnect">Disconnect</button></div>
+    <p class="muted small" style="margin:0">Finished articles and emails get a <b>Send to WordPress</b> button that makes a <b>draft</b> in your name. Your site keeps the text, links and simple formatting; add images and categories in WordPress before you publish.</p>
+  </div>`;
   }
   loadWpCategories();
   const catErr = S.wpCats?.error;
@@ -779,10 +824,28 @@ function wordpressSettings(s) {
   </div>`;
 }
 
+function wpKeySteps(pend, s) {
+  const site = pend.site.replace(/\/+$/, '');
+  return `<div class="small">Connecting to <b>${esc(pend.name || site.replace(/^https?:\/\//, ''))}</b> <button class="btn btn-text" data-action="wp-cancel">Change</button></div>
+    <p class="muted small" style="margin:0">${pend.draftKeys ? 'Your site has the email drafts plugin, so' : 'If your site has the email drafts plugin,'} BreezeMail can make drafts in your name with a <b>Mail app key</b>. It can't sign in, open the admin or publish anything.</p>
+    <div class="wp-step"><span class="wp-num">1</span><div class="grow stack" style="gap:8px">
+      <div><b>Make a key on your site.</b> Sign in to WordPress as usual (Google is fine), open <b>Users → Profile</b> and find <b>Mail app key</b>. Type <code>${esc(s.wpAppId || 'breezemail')}</code> as the app ID, then press <b>Make a key</b>.</div>
+      <div><a class="btn btn-primary" href="${esc(site)}/wp-admin/profile.php" target="_blank" rel="noopener">${icon('open', 18)} Open your profile</a></div></div></div>
+    <div class="wp-step"><span class="wp-num">2</span><div class="grow stack" style="gap:8px">
+      <div><b>Paste the key.</b> WordPress shows it only once. It starts with <code>cnk_</code>.</div>
+      <form class="stack" data-form="wp-key" style="gap:8px">
+        <input type="hidden" name="url" value="${esc(site)}">
+        <label class="field">App ID (exactly as you typed it in WordPress)<input class="input" name="appId" value="${esc(s.wpAppId || 'breezemail')}" autocomplete="off" autocapitalize="off" spellcheck="false" required pattern="[A-Za-z0-9._\-]{3,64}"></label>
+        <label class="field">Mail app key<input class="input" name="key" type="password" autocomplete="off" placeholder="cnk_…" required></label>
+        <div><button class="btn btn-primary">Connect</button></div>
+      </form></div></div>`;
+}
+
 async function openSendToWordPress(id) {
   const a = S.articles.find((x) => x.id === id);
   if (!a) return;
   const s = S.state.settings;
+  if (s.wpMode === 'key') { S.wpSend = { id, key: true }; renderSendModal(); return; }
   const cats = loadWpCategories();
   S.wpSend = { id, loading: true, status: a.wp_id ? (a.wp_status === 'publish' ? 'publish' : a.wp_status || s.wpStatus) : s.wpStatus, category: s.wpCategory, image: '' };
   renderSendModal();
@@ -800,6 +863,18 @@ function renderSendModal() {
   const a = S.articles.find((x) => x.id === w.id);
   const imgUrl = (f) => `/api/mails/${enc(a.mail_key)}/files/${enc(f)}`;
   const resend = !!a.wp_id;
+  if (w.key) {
+    modal(`<form class="modal-form" data-form="wp-send"><div class="modal-body stack">
+    <h2 style="font-size:21px">${resend ? 'Send to WordPress again' : 'Send to WordPress'}</h2>
+    <div class="muted small">Makes a <b>draft</b> on ${esc(S.state.settings.wpUrl.replace(/^https?:\/\//, ''))} in your name, with the email's sender beside it. Your site keeps the text, links and simple formatting; add the featured image and category in WordPress.</div>
+    ${resend ? '<div class="small">This makes <b>another</b> draft: Mail app keys can\'t change the one you sent before. Delete the old one in WordPress if you don\'t need it.</div>' : ''}
+    </div>
+    <div class="modal-foot account-foot"><div id="wp-error" class="small" role="alert"></div>
+      <div class="row" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+      <button type="submit" class="btn btn-primary">${icon('send', 18)} ${resend ? 'Send another draft' : 'Send as draft'}</button></div></div>
+  </form>`);
+    return;
+  }
   modal(`<form class="modal-form" data-form="wp-send"><div class="modal-body stack">
     <h2 style="font-size:21px">${resend ? 'Update on WordPress' : 'Send to WordPress'}</h2>
     <div class="muted small">${resend ? `Replaces the post you sent before (${esc(a.wp_status || 'draft')}) with this version of the article.` : `Creates a new post on ${esc(S.state.settings.wpUrl.replace(/^https?:\/\//, ''))}.`}</div>
@@ -1143,6 +1218,20 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'wp-send': openSendToWordPress(id); break;
+    case 'mail-wp': {
+      const part = mailSelection;
+      mailSelection = '';
+      const label = t.innerHTML;
+      t.disabled = true;
+      t.innerHTML = '<span class="spinner"></span> Sending…';
+      try {
+        await api(`/api/mails/${enc(key)}/wordpress`, { method: 'POST', body: { content: part } });
+        toast(part ? 'Draft made on WordPress from the part you selected.' : 'Draft made on WordPress from this email.');
+      } catch (err) { toast(err.message, true); }
+      t.disabled = false;
+      t.innerHTML = label;
+      break;
+    }
     case 'kit-get': {
       const a = S.articles.find((x) => x.id === id);
       t.disabled = true;
@@ -1182,6 +1271,14 @@ document.addEventListener('click', async (e) => {
       } catch { toast('Copy failed: your browser blocked clipboard access', true); }
       break;
     }
+    case 'wp-key-manual': {
+      const url = $('form[data-form="wp-discover"] [name=url]')?.value.trim();
+      if (!url) { toast('Enter your site address first.', true); break; }
+      S.wpPending = { site: /^https?:\/\//.test(url) ? url : `https://${url}`, mode: 'key' };
+      render();
+      break;
+    }
+    case 'wp-use-key': S.wpPending = { ...S.wpPending, mode: 'key' }; render(); break;
     case 'wp-manual': {
       const url = $('form[data-form="wp-discover"] [name=url]')?.value.trim();
       if (!url) { toast('Enter your site address first.', true); break; }
@@ -1190,7 +1287,7 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'wp-test':
-      try { const r = await api('/api/wordpress/test'); toast(`Connected as ${r.name}.${r.canPublish ? '' : ' This user can only submit posts for review.'}`); } catch (err) { toast(err.message, true); }
+      try { const r = await api('/api/wordpress/test'); toast(`Connected as ${r.name}.${r.draftsOnly ? ' The Mail app key works.' : r.canPublish ? '' : ' This user can only submit posts for review.'}`); } catch (err) { toast(err.message, true); }
       break;
     case 'wp-disconnect':
       if (!confirm('Disconnect WordPress? You can revoke the application password in WordPress too.')) break;
@@ -1429,6 +1526,15 @@ document.addEventListener('submit', async (e) => {
         render();
         break;
       }
+      case 'wp-key': {
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Checking…'; }
+        const r = await api('/api/wordpress', { method: 'PUT', body: { mode: 'key', url: data.url, appId: data.appId, key: data.key } }).finally(() => { if (btn) { btn.disabled = false; btn.textContent = 'Connect'; } });
+        S.state.settings = r.settings;
+        S.wpPending = null;
+        toast(`Connected to ${r.siteName || 'WordPress'}${r.name ? ` as ${r.name}` : ''}.`);
+        render();
+        break;
+      }
       case 'wp-send': {
         const id = S.wpSend.id;
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Sending…'; }
@@ -1437,7 +1543,7 @@ document.addEventListener('submit', async (e) => {
           const r = await api(`/api/articles/${enc(id)}/wordpress`, { method: 'POST', body: { status: data.status, category: Number(data.category) || 0, image: data.image || '' } });
           closeModal();
           S.wpSend = null;
-          toast(r.status === 'publish' ? 'Published on WordPress.' : 'Sent to WordPress.');
+          toast(r.status === 'publish' ? 'Published on WordPress.' : r.status === 'draft' ? 'Draft made on WordPress.' : 'Sent to WordPress.');
           if (r.imageError) toast(r.imageError, true);
           S.articles = await api('/api/articles');
           render();
