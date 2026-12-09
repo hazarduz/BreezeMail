@@ -246,7 +246,9 @@ export async function pickUp(key) {
   let mail = getMail(key);
   if (!mail) throw new Error('Email not found.');
   let zip = {};
-  if (!mail.downloadFolder) {
+  // Download the press kit, or try again if an earlier attempt only found links it couldn't fetch.
+  const retry = mail.downloadFolder && !mail.downloadedFiles.length && mail.manualLinks.length && !mail.movedTo;
+  if (!mail.downloadFolder || retry) {
     const r = await markInterested(key);
     zip = { savedZip: r.savedZip, savedZipError: r.savedZipError };
   }

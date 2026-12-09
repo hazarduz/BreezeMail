@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.13.0] - 2026-12-09
+
+- New: Pick up finds press kits hidden behind click-tracking and short links (SendGrid, Mailchimp, bit.ly and the like) and downloads them automatically. Unsubscribe and preference links are never followed.
+- New: downloads whole shared Google Drive folders (subfolders included) and large Drive files, plus WeTransfer links and press kit pages that link on to Drive or Dropbox.
+- Pick up tries the download again if an earlier attempt only found links it couldn't fetch, and tells you how many files it got.
+
 ## [0.12.0] - 2026-12-09
 
 - New: the AI writer keeps every sentence to 20 words or fewer, so drafts pass readability checks such as Yoast's.

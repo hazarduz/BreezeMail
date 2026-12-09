@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { parse } from 'node-html-parser';
 import { config } from './config.js';
-import { directUrl, extractLinks, isFileUrl, pickPressKitLinks, sanitizeName } from './links.js';
+import { directUrl, extractLinks, isFileUrl, isKitHost, isTrackingUrl, pickPressKitLinks, sanitizeName, BLOCKED_TEXT } from './links.js';
 
 const UA = 'Mozilla/5.0 (BreezeMail)';
 const MAX_FILE = 4 * 1024 * 1024 * 1024; // 4 GB safety cap
@@ -68,12 +68,18 @@ export async function downloadAssets(mail, parsed, { onProgress } = {}) {
     saved.push(name);
   }
 
-  // 2) Press kit links.
+  // 2) Press kit links: the ones that look like kits, plus tracked links that turn out
+  //    to lead to Google Drive, Dropbox, WeTransfer, a zip and so on.
   const { links, images } = extractLinks(mail.bodyHtml, mail.bodyText);
-  const kitLinks = mail.pressKitLinks?.length ? mail.pressKitLinks : pickPressKitLinks(links);
+  const picked = mail.pressKitLinks?.length ? mail.pressKitLinks : pickPressKitLinks(links);
+  onProgress?.('Looking for press kit links…');
+  const hidden = await findHiddenKitLinks(links, picked);
+  const kitLinks = [...new Set([...picked, ...hidden])];
+  const done = new Set(); // final addresses, so two links to the same kit download once
   for (const link of kitLinks) {
     onProgress?.(`Fetching ${safeHost(link)}`);
-    const got = await fetchLink(link, folder, unique);
+    const got = await fetchLink(link, folder, unique, { onProgress, done });
+    if (got === null) continue; // same kit as an earlier link
     if (got.length) saved.push(...got);
     else manual.push(link);
   }
@@ -109,32 +115,182 @@ export async function downloadAssets(mail, parsed, { onProgress } = {}) {
 
 const safeHost = (u) => { try { return new URL(u).hostname; } catch { return u; } };
 
-async function fetchLink(link, folder, unique) {
-  const url = directUrl(link);
-  try {
-    const res = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(60_000) });
-    if (!res.ok) return [];
-    const type = (res.headers.get('content-type') || '').toLowerCase();
-    if (type.includes('text/html')) {
-      return await scrapePage(new URL(res.url || url), await res.text(), folder, unique);
+/** Where a link really goes, following redirects (including "meta refresh" pages). */
+async function resolveUrl(url, { timeout = 15_000 } = {}) {
+  let current = url;
+  for (let hop = 0; hop < 8; hop++) {
+    let res;
+    try {
+      res = await fetch(current, { redirect: 'manual', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(timeout) });
+    } catch { return current; }
+    const loc = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && loc) {
+      res.body?.cancel().catch(() => {});
+      try { current = new URL(loc, current).toString(); } catch { return current; }
+      continue;
     }
-    const len = Number(res.headers.get('content-length') || 0);
-    if (len > MAX_FILE) return [];
-    const name = unique(nameFromResponse(res, url));
-    await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(path.join(folder, name)));
-    return [name];
+    const type = res.headers.get('content-type') || '';
+    if (res.ok && type.includes('text/html') && Number(res.headers.get('content-length') || 0) < 200_000) {
+      const html = await res.text().catch(() => '');
+      // Some trackers bounce you on with a tiny page instead of a redirect.
+      const m = html.length < 20_000 && (html.match(/http-equiv=["']?refresh["']?[^>]*content=["'][^"']*url=([^"'>]+)/i) || html.match(/(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']/i));
+      if (m) { try { current = new URL(m[1].replace(/&amp;/g, '&').trim(), current).toString(); continue; } catch { /* stop */ } }
+    } else res.body?.cancel().catch(() => {});
+    return current;
+  }
+  return current;
+}
+
+/**
+ * Tracked links ("ct.sendgrid.net/ls/click?...") hide where they go, so a press kit
+ * behind one is easy to miss. Look where the likely ones lead. Never follows links
+ * whose wording suggests unsubscribing or changing preferences.
+ */
+export async function findHiddenKitLinks(links, already = []) {
+  const skip = new Set(already);
+  const candidates = links.filter((l) => !skip.has(l.url) && isTrackingUrl(l.url) && !BLOCKED_TEXT.test(l.text || '') && !/unsubscribe|optout|opt-out|preferences/i.test(l.url)).slice(0, 25);
+  const found = [];
+  for (let i = 0; i < candidates.length; i += 5) {
+    const batch = await Promise.all(candidates.slice(i, i + 5).map(async (l) => [l.url, await resolveUrl(l.url, { timeout: 10_000 })]));
+    for (const [orig, final] of batch) {
+      if (final !== orig && (isKitHost(final) || isFileUrl(final)) && !/youtube\.com|youtu\.be|store\.steampowered|twitch\.tv/i.test(final)) found.push(final);
+    }
+  }
+  return found;
+}
+
+/** Saves a download as it arrives (press kits can be gigabytes). */
+async function saveResponse(res, url, folder, unique) {
+  const len = Number(res.headers.get('content-length') || 0);
+  if (len > MAX_FILE) { res.body?.cancel().catch(() => {}); return null; }
+  const name = unique(nameFromResponse(res, url));
+  await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(path.join(folder, name)));
+  return name;
+}
+
+const get = (url, timeout = 60_000) => fetch(url, { redirect: 'follow', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(timeout) });
+
+// ---------- Google Drive ----------
+const driveFolderId = (u) => { try { const x = new URL(u); return x.hostname === 'drive.google.com' && (x.pathname.match(/\/folders\/([\w-]{10,})/)?.[1] || (/folderview|embeddedfolderview/.test(x.pathname) && x.searchParams.get('id'))) || ''; } catch { return ''; } };
+const driveFileId = (u) => { try { const x = new URL(u); return /(^|\.)(drive|docs)\.google\.com$|drive\.usercontent\.google\.com/.test(x.hostname) && !driveFolderId(u) && (x.pathname.match(/\/file\/d\/([\w-]{10,})/)?.[1] || x.searchParams.get('id')) || ''; } catch { return ''; } };
+
+/** One Drive file, including big ones Google can't virus-scan (it asks you to confirm first). */
+async function driveFile(id, folder, unique) {
+  try {
+    let url = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(id)}&export=download&confirm=t`;
+    let res = await get(url, 300_000);
+    if (!res.ok) return null;
+    if ((res.headers.get('content-type') || '').includes('text/html')) {
+      const html = await res.text();
+      const doc = parse(html);
+      const form = doc.querySelector('form#download-form') || doc.querySelector('form[action*="download"]');
+      if (!form) return null; // private file, or Google wants you to sign in
+      const q = new URLSearchParams();
+      for (const i of form.querySelectorAll('input[name]')) q.set(i.getAttribute('name'), i.getAttribute('value') || '');
+      url = `${new URL(form.getAttribute('action'), 'https://drive.usercontent.google.com/')}?${q}`;
+      res = await get(url, 300_000);
+      if (!res.ok || (res.headers.get('content-type') || '').includes('text/html')) return null;
+    }
+    return await saveResponse(res, url, folder, unique);
+  } catch { return null; }
+}
+
+/** A shared Drive folder: every file in it (and in folders inside it, a few levels down). */
+async function driveFolder(id, folder, unique, onProgress, depth = 0, seen = new Set()) {
+  if (seen.has(id) || depth > 3) return [];
+  seen.add(id);
+  let html = '';
+  try {
+    const res = await get(`https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(id)}`, 30_000);
+    if (!res.ok) return [];
+    html = await res.text();
+  } catch { return []; }
+  const doc = parse(html);
+  const files = new Map();
+  const folders = new Set();
+  for (const a of doc.querySelectorAll('a[href]')) {
+    const href = a.getAttribute('href');
+    const sub = driveFolderId(href);
+    if (sub && sub !== id) { folders.add(sub); continue; }
+    const f = driveFileId(href);
+    if (f && !files.has(f)) files.set(f, a.querySelector('.flip-entry-title')?.text.trim() || '');
+  }
+  const got = [];
+  let n = 0;
+  for (const [fid, title] of files) {
+    if (got.length >= 300) break;
+    onProgress?.(`Downloading from Google Drive (${++n} of ${files.size}${title ? `: ${title}` : ''})`);
+    const f = await driveFile(fid, folder, unique);
+    if (f) got.push(f);
+  }
+  for (const sub of folders) got.push(...await driveFolder(sub, folder, unique, onProgress, depth + 1, seen));
+  return got;
+}
+
+// ---------- WeTransfer ----------
+async function weTransfer(url, folder, unique) {
+  const m = new URL(url).pathname.match(/\/downloads\/([\w-]+)\/(?:([\w-]+)\/)?([\w-]+)\/?$/);
+  if (!m) return [];
+  const [, id, recipient, hash] = m;
+  try {
+    const res = await fetch(`https://wetransfer.com/api/v4/transfers/${id}/download`, {
+      method: 'POST',
+      headers: { 'User-Agent': UA, 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ security_hash: hash, intent: 'entire_transfer', ...(recipient ? { recipient_id: recipient } : {}) }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!j.direct_link) return [];
+    const file = await get(j.direct_link, 600_000);
+    if (!file.ok) return [];
+    const name = await saveResponse(file, j.direct_link, folder, unique);
+    return name ? [name] : [];
+  } catch { return []; }
+}
+
+/** Downloads whatever a press kit link leads to. Returns the files saved, or null if it was already fetched. */
+async function fetchLink(link, folder, unique, { onProgress, done = new Set(), depth = 0 } = {}) {
+  // Tracked and shortened links: find the real address first, so share links can be turned into downloads.
+  const real = isTrackingUrl(link) ? await resolveUrl(link) : link;
+  const key = real.replace(/[?#].*$/, '');
+  if (done.has(key)) return null;
+  done.add(key);
+  try {
+    const folderId = driveFolderId(real);
+    if (folderId) return await driveFolder(folderId, folder, unique, onProgress);
+    const fileId = driveFileId(real);
+    if (fileId) { const f = await driveFile(fileId, folder, unique); return f ? [f] : []; }
+    if (/(^|\.)wetransfer\.com$/.test(new URL(real).hostname)) return await weTransfer(real, folder, unique);
+    const url = directUrl(real);
+    const res = await get(url);
+    if (!res.ok) return [];
+    // Redirected somewhere we know how to download from (e.g. a short link to Dropbox).
+    const landed = res.url || url;
+    if (landed !== url && (driveFolderId(landed) || driveFileId(landed) || directUrl(landed) !== landed || /wetransfer\.com\/downloads\//.test(landed))) {
+      res.body?.cancel().catch(() => {});
+      return await fetchLink(landed, folder, unique, { onProgress, done: new Set(), depth });
+    }
+    if ((res.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
+      return await scrapePage(new URL(landed), await res.text(), folder, unique, { onProgress, done, depth });
+    }
+    const name = await saveResponse(res, url, folder, unique);
+    return name ? [name] : [];
   } catch {
     return [];
   }
 }
 
-async function scrapePage(base, html, folder, unique) {
+// A press kit web page: download the files it links to, and follow links on to
+// Google Drive, Dropbox, WeTransfer and so on (one level, so it can't wander off).
+async function scrapePage(base, html, folder, unique, { onProgress, done, depth = 0 } = {}) {
   const doc = parse(html);
   const targets = new Set();
+  const shares = new Set();
   for (const a of doc.querySelectorAll('a[href]')) {
     try {
       const href = new URL(a.getAttribute('href').trim(), base).toString();
       if (isFileUrl(href)) targets.add(href);
+      else if (depth === 0 && isKitHost(href) && new URL(href).hostname !== base.hostname && !BLOCKED_TEXT.test(a.text)) shares.add(href);
     } catch { /* ignore */ }
   }
   for (const img of doc.querySelectorAll('img')) {
@@ -147,24 +303,32 @@ async function scrapePage(base, html, folder, unique) {
     const f = await downloadFile(t, folder, unique, { minBytes: 20000 });
     if (f) got.push(f);
   }
+  for (const share of [...shares].slice(0, 5)) {
+    const r = await fetchLink(share, folder, unique, { onProgress, done, depth: depth + 1 });
+    if (r) got.push(...r);
+  }
   return got;
 }
 
 async function downloadFile(url, folder, unique, { minBytes = 0, imagesOnly = false } = {}) {
+  let file = '';
   try {
-    const res = await fetch(directUrl(url), { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(120_000) });
+    const res = await fetch(directUrl(url), { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(300_000) });
     if (!res.ok) return null;
     const type = (res.headers.get('content-type') || '').toLowerCase();
-    if (type.includes('text/html')) return null;
-    if (imagesOnly && !type.startsWith('image/')) return null;
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length < minBytes) return null;
+    if (type.includes('text/html') || (imagesOnly && !type.startsWith('image/')) || Number(res.headers.get('content-length') || 0) > MAX_FILE) {
+      res.body?.cancel().catch(() => {});
+      return null;
+    }
     let name = nameFromUrl(url);
     if (!name.includes('.') && type.startsWith('image/')) name += '.' + type.split('/')[1].split(';')[0].replace('jpeg', 'jpg');
     name = unique(name);
-    fs.writeFileSync(path.join(folder, name), buf);
+    file = path.join(folder, name);
+    await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(file));
+    if (fs.statSync(file).size < minBytes) { fs.rmSync(file, { force: true }); return null; } // icons and spacers
     return name;
   } catch {
+    if (file) fs.rmSync(file, { force: true });
     return null;
   }
 }

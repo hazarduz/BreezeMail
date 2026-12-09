@@ -1317,6 +1317,10 @@ document.addEventListener('click', async (e) => {
       toast('Picking up: marking as read and grabbing assets…');
       try {
         const r = await api(`/api/mails/${enc(key)}/pickup`, { method: 'POST' });
+        const files = r.mail?.downloadedFiles?.length || 0;
+        const manual = r.mail?.manualLinks?.length || 0;
+        if (files) toast(`Press kit: ${files} file${files === 1 ? '' : 's'} downloaded.`);
+        if (manual) toast(`${manual} press kit link${manual === 1 ? '' : 's'} couldn't be downloaded automatically (e.g. a private Google Drive folder). ${manual === 1 ? "It's" : "They're"} listed on the email to open in a browser.`, true);
         if (r.savedZipError) toast(r.savedZipError, true);
         if (r.moveError) toast(r.moveError, true);
         else if (r.movedTo) toast(`Moved to ${r.movedTo} in your mailbox.`);

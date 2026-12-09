@@ -111,6 +111,17 @@ const HOST_HINTS = [
 const BLOCKED = ['unsubscribe', 'privacy', 'mailto:', 'manage-preferences', 'list-manage.com/profile', 'optout', 'opt-out', 'youtube.com/channel'];
 const SOCIAL = ['twitter.com', 'x.com', 'facebook.com', 'instagram.com', 'tiktok.com', 'linkedin.com', 'discord.gg', 'discord.com', 'threads.net', 'bsky.app'];
 
+// Link text that must never be followed, even just to see where it goes (a click could unsubscribe you).
+export const BLOCKED_TEXT = /unsubscribe|opt[ -]?out|preferences|privacy|terms (of|and)|cookie|view (this|it|the email)? ?(in|on) (your |a )?(browser|web)|web version|forward to a friend|update your (profile|details)|manage (your )?(subscription|email)|report (spam|abuse)/i;
+// Click-tracking and short-link services: the address hides where the link really goes.
+const TRACKERS = /(^|\.)(ct\.sendgrid\.net|sendgrid\.net|list-manage\.com|mailchi\.mp|mandrillapp\.com|hubspotlinks\.com|hs-sites\.com|hubspotemail\.net|mailgun\.org|sparkpostmail\.com|mjt\.lu|sendibt\d?\.com|sendinblue\.com|brevo\.com|r\.mailjet\.com|createsend\d*\.com|cmail\d+\.com|exct\.net|clicks\.aweber\.com|constantcontact\.com|rs6\.net|mailerlite\.com|mlsend\.com|substack\.com|beehiiv\.com|klclick\d?\.com|klaviyomail\.com|campaign-archive\.com|bit\.ly|tinyurl\.com|t\.co|ow\.ly|buff\.ly|rebrand\.ly|lnkd\.in|cutt\.ly|is\.gd|shorturl\.at|tiny\.cc|we\.tl|1drv\.ms|goo\.gl|pressengine\.net|prezly\.com|keymailer\.co)$/i;
+export const isTrackingUrl = (u) => {
+  const h = hostOf(u);
+  return TRACKERS.test(h) || /^(click|clicks|link|links|track|trk|email|go|url\d*|r|em)\./.test(h) || /\/(ls\/click|track\/click|click|redirect|c)(\/|$)/i.test(pathOf(u));
+};
+/** Where a press kit usually lives (file hosts and press kit services). */
+export const isKitHost = (u) => HOST_HINTS.some((h) => u.toLowerCase().includes(h));
+
 const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch { return ''; } };
 const pathOf = (u) => { try { return new URL(u).pathname.toLowerCase(); } catch { return ''; } };
 export const isFileUrl = (u) => FILE_EXT.some((e) => pathOf(u).endsWith(e));
@@ -122,7 +133,7 @@ export function pickPressKitLinks(links) {
   for (const l of links) {
     const u = l.url.toLowerCase();
     const t = (l.text || '').toLowerCase();
-    if (BLOCKED.some((b) => u.includes(b)) || isSocial(u)) continue;
+    if (BLOCKED.some((b) => u.includes(b)) || isSocial(u) || BLOCKED_TEXT.test(l.text || '')) continue;
     let s = 0;
     if (KIT_WORDS.some((w) => t.includes(w))) s += 5;
     if (KIT_WORDS.some((w) => u.includes(w.replace(/ /g, '')))) s += 4;
