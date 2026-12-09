@@ -3,6 +3,11 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.10.1] - 2026-12-09
+
+- Fixed: after Pick up and write, the article page could say "Article not found" until you refreshed. It now opens straight onto the draft as it's written.
+- Fixed: live updates that arrived together could be missed, so lists sometimes didn't update until a refresh.
+
 ## [0.10.0] - 2026-12-09
 
 - Move emails you pick up into a folder in your mailbox: on the Accounts page, press After pick up and choose a folder (or create one, e.g. Press/Covered). Each account has its own choice; by default emails stay where they are.

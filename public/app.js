@@ -134,6 +134,7 @@ async function loadAll() {
 // ---------------------------------------------------------------- live events
 let es = null;
 let refreshTimer = null;
+const pendingWhat = new Set();
 function connectEvents() {
   es?.close();
   es = new EventSource('/api/events');
@@ -166,12 +167,24 @@ function connectEvents() {
       }
       return;
     }
+    // Several changes often arrive together: remember them all, then refresh once.
+    pendingWhat.add(ev.what);
     clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => refresh(ev.what), 120);
+    refreshTimer = setTimeout(() => {
+      const whats = [...pendingWhat];
+      pendingWhat.clear();
+      refresh(whats);
+    }, 120);
   };
 }
-async function refresh(what) {
+async function refresh(whats) {
+  const list = Array.isArray(whats) ? whats : [whats];
   try {
+    for (const what of list) await refreshOne(what);
+    safeRender();
+  } catch { /* ignore */ }
+}
+async function refreshOne(what) {
     if (what === 'status' || what === 'settings' || what === 'accounts') S.state = await api('/api/state');
     if (what === 'mails' || what === 'accounts') {
       S.mails = await api('/api/mails');
@@ -187,8 +200,6 @@ async function refresh(what) {
       const key = route().name === 'mail' ? route().arg : S.ui.selected;
       if (key) S.mailCache[key] = await api(`/api/mails/${enc(key)}`).catch(() => S.mailCache[key]);
     }
-    safeRender();
-  } catch { /* ignore */ }
 }
 
 // Don't redraw underneath someone who is typing; catch up when they leave the field.
@@ -470,9 +481,19 @@ function pressKitButtons(a) {
     ${S.state.settings.serverZipFolder ? `<button class="icon-btn" title="Save the press kit .zip to ${esc(S.state.settings.serverZipFolder)}" data-action="save-zip" data-key="${esc(a.mail_key)}">${icon('folder')}</button>` : ''}`;
 }
 
+const articleReloads = new Set();
 function articlePage(id) {
   const a = S.articles.find((x) => x.id === id);
-  if (!a) return `<div class="page">${emptyState('spark', 'Article not found', 'It may have been deleted.')}</div>`;
+  if (!a) {
+    // The article may be brand new and not loaded yet: fetch the list once before giving up.
+    if (!articleReloads.has(id)) {
+      articleReloads.add(id);
+      api('/api/articles').then((list) => { S.articles = list; safeRender(); }).catch(() => {});
+      return `<div class="page">${emptyState('spark', 'Loading article…', 'Just a moment.')}</div>`;
+    }
+    return `<div class="page">${emptyState('spark', 'Article not found', 'It may have been deleted.')}</div>`;
+  }
+  articleReloads.delete(id);
   const live = S.live[a.id];
   const title = live?.title || a.title;
   const body = live?.body ?? a.body;
@@ -1195,6 +1216,8 @@ document.addEventListener('click', async (e) => {
         if (r.moveError) toast(r.moveError, true);
         else if (r.movedTo) toast(`Moved to ${r.movedTo} in your mailbox.`);
         toast(`${providerName(S.state.settings.aiProvider)} is writing your draft.`);
+        // Load the new article before opening its page, so the page never opens empty.
+        S.articles = await api('/api/articles').catch(() => S.articles);
         go(`#/article/${enc(r.articleId)}`);
       } catch (err) { toast(err.message, true); }
       break;
