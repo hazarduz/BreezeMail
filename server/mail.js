@@ -5,11 +5,12 @@ import { simpleParser } from 'mailparser';
 import { classify } from './classifier.js';
 import { extractLinks, pickPressKitLinks, normaliseBodies } from './links.js';
 
-// IMPORTANT CONTRACT: BreezeMail changes a mailbox in only two ways: adding the \Seen
+// IMPORTANT CONTRACT: the Smart inbox (scanning, I'm interested, Pick up) changes a mailbox in only two ways: adding the \Seen
 // flag (mark as read) when you act on an email, and, only if you choose a folder for
 // an account, moving an email you pick up into that folder. imapflow fetches bodies
 // with BODY.PEEK, so scanning never changes read state, and nothing is ever deleted,
-// flagged or sent.
+// flagged or sent here. Deleting, moving, flagging and sending live in webmail.js and only
+// happen when the user asks for them in Mail.
 
 const LARGE_BYTES = 4 * 1024 * 1024;
 
@@ -93,6 +94,7 @@ export function buildMail(account, uidValidity, msg, parsed) {
     attachment_names: JSON.stringify(attachments),
     press_kit_links: JSON.stringify(pickPressKitLinks(links)),
     partial: parsed ? 0 : 1,
+    folder: null, // null = the account's scanned folder
   };
 }
 

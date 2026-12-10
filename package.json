@@ -1,6 +1,6 @@
 {
   "name": "breezemail",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
   "description": "Self-hosted email triage for games media: sorts PR mail by topic, grabs press kits, drafts articles in your voice.",
   "type": "module",
@@ -26,6 +26,7 @@
     "html-to-text": "^10.0.1",
     "imapflow": "^2.12.2",
     "mailparser": "^3.15.2",
-    "node-html-parser": "^9.0.15"
+    "node-html-parser": "^9.0.15",
+    "nodemailer": "^10.6.6"
   }
 }

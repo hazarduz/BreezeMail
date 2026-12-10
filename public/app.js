@@ -8,6 +8,13 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const enc = encodeURIComponent;
 
 const ICONS = {
+  reply: 'M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z',
+  replyAll: 'M7 8V5l-7 7 7 7v-3l-4-4 4-4zm6 1V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z',
+  forward: 'M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z',
+  star: 'M12 17.3l6.2 3.7-1.6-7 5.4-4.7-7.1-.6L12 2 9.1 8.7 2 9.3l5.4 4.7-1.6 7z',
+  starOutline: 'M22 9.2l-7.2-.6L12 2 9.2 8.6 2 9.2l5.5 4.7L5.8 21 12 17.3l6.2 3.7-1.6-7.1zM12 15.4l-3.8 2.3 1-4.3-3.3-2.9 4.4-.4L12 6.1l1.7 4 4.4.4-3.3 2.9 1 4.3z',
+  chevL: 'M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z',
+  chevR: 'M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z',
   send: 'M2 21l21-9L2 3v7l15 2-15 2z',
   inbox: 'M4 4h16v10h-4.5a3.5 3.5 0 0 1-7 0H4zm0 12h3.3a5.5 5.5 0 0 0 9.4 0H20v4H4z',
   spark: 'M12 2l2.2 6.3L20.5 10l-6.3 2.2L12 18.5l-2.2-6.3L3.5 10l6.3-1.7zM19 15l1 2.6 2.6 1-2.6 1L19 22l-1-2.4-2.6-1 2.6-1z',
@@ -246,13 +253,17 @@ function render() {
   const sel = focusId && 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null;
 
   const r = route();
+  const anySmart = !S.state.accounts.length || S.state.accounts.some((a) => a.smart);
+  // With every inbox set to plain email, the smart inbox has nothing to show: open Mail instead.
+  if (!anySmart && (r.name === 'inbox' || r.name === 'mail')) { history.replaceState(null, '', '#/webmail'); r.name = 'webmail'; }
   const tab = r.name === 'mail' ? 'inbox' : r.name === 'article' ? 'articles' : r.name;
-  const navs = [['inbox', 'inbox', 'Inbox'], ['articles', 'spark', 'Articles'], ['accounts', 'at', 'Accounts'], ['settings', 'tune', 'Settings']];
+  const navs = [...(anySmart ? [['inbox', 'radar', 'Smart']] : []), ['webmail', 'mail', 'Mail'], ['articles', 'spark', 'Articles'], ['accounts', 'at', 'Accounts'], ['settings', 'tune', 'Settings']];
   const nav = (cls) => navs.map(([id, ic, label]) => `<button class="nav-item ${tab === id ? 'active' : ''}" data-go="#/${id}"><span class="ico">${icon(ic, 22)}</span>${label}</button>`).join('');
 
   let page;
   switch (r.name) {
     case 'mail': page = `<div class="page" data-scroll="mail">${mailDetail(r.arg, true)}</div>`; break;
+    case 'webmail': page = wmPage(); break;
     case 'articles': page = articlesPage(); break;
     case 'article': page = articlePage(r.arg); break;
     case 'accounts': page = accountsPage(); break;
@@ -310,7 +321,7 @@ function inboxPage() {
   const { list, counts, total } = filteredMails();
   const views = [['fresh', 'New'], ['interested', 'Interested'], ['pickedUp', 'Picked up'], ['dismissed', 'Dismissed']];
   const viewCount = (v) => S.mails.filter((m) => m.status === v).length;
-  const accounts = S.state.accounts;
+  const accounts = S.state.accounts.filter((x) => x.smart);
   let lastSender = null;
   const cards = list.map((m) => {
     let label = '';
@@ -571,36 +582,51 @@ function accountsPage() {
   const accs = S.state.accounts;
   return `<div class="page"><div class="page-inner">
     <div class="row" style="margin-bottom:18px"><div class="page-title grow" style="margin:0">Email accounts</div>
+      <button class="btn btn-tonal" data-action="add-gmail">${icon('mail', 18)} Add Gmail</button>
       <button class="btn btn-primary" data-action="add-account">${icon('plus', 18)} Add account</button></div>
-    ${!accs.length ? emptyState('at', 'Add your first inbox', 'BreezeMail connects over IMAP. It reads your mail and marks emails as read when you act on them. Optionally, it can also move emails you pick up into a folder you choose.')
+    ${!accs.length ? emptyState('at', 'Add your first inbox', 'BreezeMail connects to any email account over IMAP, Gmail included. Read, send and organise your email in Mail, and switch on smart features for the inboxes that get press releases.')
       : `<div class="stack">${accs.map((a) => {
         const n = S.mails.filter((m) => m.accountId === a.id).length;
+        const meta = a.smart ? `${n} emails in Smart` : 'Mail only';
         return `<div class="card pad row account-card">${avatar(a.displayName || a.email, a.email)}
           <div class="grow"><div style="font-weight:750">${esc(a.displayName || a.email)}</div>
-          <div class="muted small ellipsis">${esc(a.email)} · ${esc(a.imapHost)}:${a.imapPort} · ${n} emails</div></div>
+          <div class="muted small ellipsis">${esc(a.email)} · ${esc(a.imapHost)}:${a.imapPort} · ${meta}</div></div>
           <button class="icon-btn" title="Edit" data-action="edit-account" data-id="${esc(a.id)}">${icon('edit')}</button>
           <button class="icon-btn" title="Remove" data-action="remove-account" data-id="${esc(a.id)}">${icon('trash')}</button>
-          <div class="account-pickup small"><span class="muted">After pick up:</span>
-            <button class="chip" data-action="pickup-folder" data-id="${esc(a.id)}">${icon('folder', 16)} ${a.pickupFolder ? `Move to <b>${esc(a.pickupFolder)}</b>` : `Leave in ${esc(a.mailbox || 'INBOX')}`}</button></div></div>`;
+          <label class="account-smart small"><span class="switch"><input type="checkbox" data-account-smart="${esc(a.id)}" ${a.smart ? 'checked' : ''}><span></span></span>
+            <span class="grow"><b>Smart features</b> <span class="muted">${a.smart ? 'Scanned and sorted by topic, with Pick up &amp; write and I\'m interested.' : 'Off: plain email in Mail. Never scanned, written up or sent to your website.'}</span></span></label>
+          ${a.smart ? `<div class="account-pickup small"><span class="muted">After pick up:</span>
+            <button class="chip" data-action="pickup-folder" data-id="${esc(a.id)}">${icon('folder', 16)} ${a.pickupFolder ? `Move to <b>${esc(a.pickupFolder)}</b>` : `Leave in ${esc(a.mailbox || 'INBOX')}`}</button></div>` : ''}</div>`;
       }).join('')}</div>`}
   </div></div>`;
 }
 
-function accountModal(a) {
+function accountModal(a, { gmail = false } = {}) {
+  const gmailSteps = gmail ? `<div class="small card pad stack" style="background:var(--primary-soft);border:0;box-shadow:none;gap:6px">
+      <div><b>Gmail needs an app password</b>, a separate password just for BreezeMail. Your normal Google password won't work here.</div>
+      <div>1. Make sure <b>2-Step Verification</b> is on for your Google account.</div>
+      <div>2. Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">Google app passwords</a>, type <b>BreezeMail</b> as the name and press <b>Create</b>.</div>
+      <div>3. Paste the 16-letter password below. You can remove it from that page any time.</div></div>` : '';
   modal(`<form data-form="account" class="modal-form"><div class="modal-body stack">
-    <h2 style="font-size:21px">${a ? 'Edit account' : 'Add email account'}</h2>
+    <h2 style="font-size:21px">${a ? 'Edit account' : gmail ? 'Add a Gmail account' : 'Add email account'}</h2>
     <input type="hidden" name="id" value="${esc(a?.id || '')}">
-    <label class="field">Email address<input class="input" name="email" type="email" required value="${esc(a?.email || '')}" data-preset></label>
-    <label class="field">${a ? 'New password (leave blank to keep)' : 'Password / app password'}<input class="input" name="password" type="password" ${a ? '' : 'required'} autocomplete="off"></label>
+    ${gmailSteps}
+    <label class="field">${gmail ? 'Gmail address' : 'Email address'}<input class="input" name="email" type="email" required value="${esc(a?.email || '')}" ${gmail ? 'placeholder="you@gmail.com"' : 'data-preset'}></label>
+    <label class="field">${a ? 'New password (leave blank to keep)' : gmail ? 'App password' : 'Password / app password'}<input class="input" name="password" type="password" ${a ? '' : 'required'} autocomplete="off" ${gmail ? 'placeholder="abcd efgh ijkl mnop"' : ''}></label>
     <div id="preset-help" class="small card pad hidden" style="background:var(--primary-soft);border:0;box-shadow:none"></div>
     <label class="field">Nickname (optional)<input class="input" name="displayName" value="${esc(a?.displayName || '')}"></label>
-    <details ${a ? 'open' : ''}><summary class="small" style="cursor:pointer;font-weight:700">Server settings <span class="muted" id="server-summary">${a ? esc(`${a.imapHost}:${a.imapPort}`) : 'auto-detect'}</span></summary>
+    ${a ? '' : `<label class="row small" style="gap:10px;align-items:flex-start"><span class="switch" style="margin-top:2px"><input type="checkbox" name="smart" ${gmail ? '' : 'checked'}><span></span></span><span><b>Smart features</b><br><span class="muted">Scan and sort this inbox, with Pick up &amp; write. Leave off for personal email: you can still read and send it in Mail.</span></span></label>`}
+    ${gmail ? `<input type="hidden" name="imapHost" value="imap.gmail.com"><input type="hidden" name="imapPort" value="993"><input type="hidden" name="secure" value="on">` : ''}
+    <details ${a ? 'open' : ''} ${gmail ? 'hidden' : ''}><summary class="small" style="cursor:pointer;font-weight:700">Server settings <span class="muted" id="server-summary">${a ? esc(`${a.imapHost}:${a.imapPort}`) : 'auto-detect'}</span></summary>
       <div class="stack" style="margin-top:12px">
         <label class="field">IMAP server<input class="input" name="imapHost" value="${esc(a?.imapHost || '')}"></label>
         <div class="row"><label class="field grow">Port<input class="input" name="imapPort" type="number" value="${a?.imapPort || 993}"></label>
           <label class="row small" style="margin-top:20px"><span class="switch"><input type="checkbox" name="secure" ${a?.secure ?? true ? 'checked' : ''}><span></span></span>SSL/TLS</label></div>
         <label class="field">Username<input class="input" name="username" value="${esc(a?.username || '')}" placeholder="Usually your email address"></label>
-        <label class="field">Folder to scan<input class="input" name="mailbox" value="${esc(a?.mailbox || 'INBOX')}"></label>
+        <label class="field">Folder to scan (smart features)<input class="input" name="mailbox" value="${esc(a?.mailbox || 'INBOX')}"></label>
+        <div class="row"><label class="field grow">Outgoing (SMTP) server<input class="input" name="smtpHost" value="${esc(a?.smtpHost || '')}" placeholder="${esc(a?.smtpDefault?.host || 'Worked out automatically')}"></label>
+          <label class="field" style="width:110px">Port<input class="input" name="smtpPort" type="number" value="${esc(a?.smtpPort || '')}" placeholder="${esc(a?.smtpDefault?.port || 465)}"></label></div>
+        <div class="muted tiny">Used to send email from Mail, with the same username and password. Leave blank to use ${a?.smtpDefault?.host ? esc(a.smtpDefault.host) : 'the usual server for your provider'}.</div>
       </div></details>
     </div>
     <div class="modal-foot account-foot"><div id="account-error" class="small" role="alert"></div>
@@ -913,6 +939,499 @@ function renderSendModal() {
       <button type="submit" class="btn btn-primary">${icon('send', 18)} ${resend ? 'Update post' : 'Send'}</button></div></div>
   </form>`);
 }
+
+// ---------------------------------------------------------------- Mail (webmail)
+// Every folder of every account, read live from the mail server. Accounts with
+// smart features on also get Pick up & write and I'm interested here.
+S.wm = { folders: {}, lists: {}, msgs: {}, checked: new Set(), q: '', unread: false, page: 0, open: {} };
+const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+function wmRoute() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/');
+  if (parts[0] !== 'webmail') return null;
+  const accounts = S.state?.accounts || [];
+  const acct = accounts.find((a) => a.id === dec(parts[1] || '')) ? dec(parts[1]) : accounts[0]?.id || '';
+  return { acct, folder: parts[2] ? dec(parts[2]) : 'INBOX', uid: Number(parts[3]) || null };
+}
+const wmHash = (acct, folder, uid) => `#/webmail/${encodeURIComponent(acct)}/${encodeURIComponent(folder)}${uid ? `/${uid}` : ''}`;
+const wmAccount = (id) => S.state.accounts.find((a) => a.id === id);
+const listKeyOf = (r) => `${r.acct}\u0000${r.folder}\u0000${S.wm.q}\u0000${S.wm.unread ? 1 : 0}\u0000${S.wm.page}`;
+const msgKeyOf = (acct, folder, uid) => `${acct}\u0000${folder}\u0000${uid}`;
+const qs = (o) => new URLSearchParams(o).toString();
+const FOLDER_ICONS = { '\\Inbox': 'inbox', '\\Sent': 'send', '\\Drafts': 'edit', '\\Trash': 'trash', '\\Junk': 'info', '\\Archive': 'archive', '\\All': 'archive', '\\Flagged': 'star' };
+const folderLabel = (f) => ({ '\\Inbox': 'Inbox', '\\Sent': 'Sent', '\\Drafts': 'Drafts', '\\Trash': 'Bin', '\\Junk': 'Spam', '\\Flagged': 'Starred' }[f.specialUse] || f.name);
+
+function wmLoadFolders(acct, force) {
+  const cur = S.wm.folders[acct];
+  if (cur && !force && (cur === 'loading' || !cur.error)) return;
+  if (!cur || cur.error) S.wm.folders[acct] = 'loading';
+  api(`/api/webmail/${enc(acct)}/folders`)
+    .then((r) => { S.wm.folders[acct] = r.folders; })
+    .catch((e) => { if (!Array.isArray(S.wm.folders[acct])) S.wm.folders[acct] = { error: e.message }; })
+    .finally(() => safeRender());
+}
+function wmLoadList(r, force) {
+  const k = listKeyOf(r);
+  const cur = S.wm.lists[k];
+  if (cur && !force && (cur.loading || !cur.error)) return cur;
+  S.wm.lists[k] = { ...(cur && !cur.error ? cur : { messages: [] }), loading: true, error: '' };
+  api(`/api/webmail/${enc(r.acct)}/messages?${qs({ folder: r.folder, page: S.wm.page, q: S.wm.q, unread: S.wm.unread ? 1 : 0 })}`)
+    .then((res) => { S.wm.lists[k] = { ...res, loading: false, at: Date.now() }; })
+    .catch((e) => { S.wm.lists[k] = { messages: cur?.messages || [], loading: false, error: e.message }; })
+    .finally(() => safeRender());
+  return S.wm.lists[k];
+}
+function wmLoadMsg(acct, folder, uid) {
+  const k = msgKeyOf(acct, folder, uid);
+  if (S.wm.msgs[k]) return S.wm.msgs[k];
+  S.wm.msgs[k] = { loading: true };
+  api(`/api/webmail/${enc(acct)}/message?${qs({ folder, uid })}`)
+    .then((m) => {
+      S.wm.msgs[k] = m;
+      // Opening it marks it read: show that in the list and folder counts straight away.
+      let counted = false;
+      for (const [lk, l] of Object.entries(S.wm.lists)) {
+        if (!lk.startsWith(`${acct}\u0000${folder}\u0000`)) continue;
+        for (const x of l.messages || []) if (x.uid === uid && !x.seen) { x.seen = true; if (!counted) { bumpUnseen(acct, folder, -1); counted = true; } }
+      }
+    })
+    .catch((e) => { S.wm.msgs[k] = { error: e.message }; })
+    .finally(() => safeRender());
+  return S.wm.msgs[k];
+}
+function bumpUnseen(acct, folder, by) {
+  const f = Array.isArray(S.wm.folders[acct]) && S.wm.folders[acct].find((x) => x.path === folder);
+  if (f && f.unseen != null) f.unseen = Math.max(0, f.unseen + by);
+}
+// Forget cached lists for a folder (after a change), so they reload.
+function wmDirty(acct, folder) {
+  for (const k of Object.keys(S.wm.lists)) if (k.startsWith(`${acct}\u0000${folder ?? ''}`)) delete S.wm.lists[k];
+}
+
+function wmFolderTree(acct, r) {
+  const fs = S.wm.folders[acct];
+  if (fs === 'loading' || !fs) return '<div class="wm-folder muted small"><span class="spinner"></span> Loading folders…</div>';
+  if (fs.error) return `<div class="small wm-folder-error">${esc(fs.error)} <button class="btn btn-text" data-wm="folders-retry" data-acct="${esc(acct)}">Try again</button></div>`;
+  const special = fs.filter((f) => f.specialUse && !f.noselect);
+  const rest = fs.filter((f) => !f.specialUse && !f.noselect);
+  const item = (f, depth = 0) => `<button class="wm-folder ${r.acct === acct && r.folder === f.path ? 'active' : ''}" style="--depth:${depth}" data-wm="folder" data-acct="${esc(acct)}" data-folder="${esc(f.path)}" title="${esc(f.path)}">
+      ${icon(FOLDER_ICONS[f.specialUse] || 'folder', 18)}<span class="grow ellipsis">${esc(folderLabel(f))}</span>${f.unseen ? `<span class="wm-count">${f.unseen}</span>` : ''}</button>`;
+  // Gmail keeps its system folders under "[Gmail]/": those count as special, so labels sit at the top level.
+  const minDepth = Math.min(...rest.map((f) => f.depth), 9);
+  return special.map((f) => item(f)).join('') + (rest.length ? `<div class="wm-folder-sep"></div>${rest.map((f) => item(f, f.depth - minDepth)).join('')}` : '');
+}
+
+function wmPage() {
+  const accounts = S.state.accounts;
+  if (!accounts.length) return `<div class="page">${emptyState('mail', 'No email accounts yet', 'Add an account (Gmail included) to read, send and organise your email here.', '<button class="btn btn-primary" data-go="#/accounts">Add an account</button>')}</div>`;
+  const r = wmRoute();
+  if (location.hash.split('/').length < 3) { history.replaceState(null, '', wmHash(r.acct, r.folder)); }
+  for (const a of accounts) if (a.id === r.acct || S.wm.open[a.id]) wmLoadFolders(a.id);
+  const acct = wmAccount(r.acct);
+
+  const folderPane = `<aside class="wm-folders" data-scroll="wmf">
+    <button class="btn btn-primary wm-compose-btn" data-wm="compose">${icon('edit', 18)} Compose</button>
+    ${accounts.map((a) => {
+      const open = a.id === r.acct || S.wm.open[a.id];
+      return `<div class="wm-account">
+        <button class="wm-account-head" data-wm="acct-toggle" data-acct="${esc(a.id)}">${avatar(a.displayName || a.email, a.email)}<span class="grow ellipsis"><b>${esc(a.displayName || a.email)}</b>${a.displayName ? `<span class="muted tiny ellipsis" style="display:block">${esc(a.email)}</span>` : ''}</span>${a.smart ? `<span class="wm-smart" title="Smart features on">${icon('spark', 14)}</span>` : ''}</button>
+        ${open ? `<div class="wm-folder-list">${wmFolderTree(a.id, r)}</div>` : ''}
+      </div>`;
+    }).join('')}
+  </aside>`;
+
+  const list = wmLoadList(r);
+  const fs = Array.isArray(S.wm.folders[r.acct]) ? S.wm.folders[r.acct] : [];
+  const folder = fs.find((f) => f.path === r.folder);
+  const checked = [...S.wm.checked];
+  const mobileFolder = `<select class="input wm-folder-select" data-wm-change="folder" aria-label="Folder">${accounts.map((a) => {
+    const afs = Array.isArray(S.wm.folders[a.id]) ? S.wm.folders[a.id].filter((f) => !f.noselect) : [];
+    const opts = afs.length ? afs : [{ path: a.id === r.acct ? r.folder : 'INBOX', name: 'Inbox', specialUse: '\\Inbox' }];
+    return `<optgroup label="${esc(a.displayName || a.email)}">${opts.map((f) => `<option value="${esc(`${enc(a.id)}|${enc(f.path)}`)}" ${a.id === r.acct && f.path === r.folder ? 'selected' : ''}>${esc(f.specialUse ? folderLabel(f) : f.path.split(f.delimiter || '/').join(' / '))}${f.unseen ? ` (${f.unseen})` : ''}</option>`).join('')}</optgroup>`;
+  }).join('')}</select>`;
+  const pages = Math.max(1, Math.ceil((list.total || 0) / (list.pageSize || 50)));
+  const rows = (list.messages || []).map((m) => {
+    const who = r.folder && /sent|drafts/i.test(folder?.specialUse || '') ? (m.to?.[0] ? `To: ${m.to[0].name || m.to[0].address}` : 'To: (nobody)') : (m.from?.name || m.from?.address || 'Unknown');
+    return `<div class="wm-row ${m.seen ? '' : 'unread'} ${r.uid === m.uid ? 'selected' : ''} ${S.wm.checked.has(m.uid) ? 'checked' : ''}" data-wm="open" data-uid="${m.uid}" role="button" tabindex="0">
+      <input type="checkbox" class="wm-check" data-wm="check" data-uid="${m.uid}" ${S.wm.checked.has(m.uid) ? 'checked' : ''} aria-label="Select">
+      <button class="wm-star ${m.flagged ? 'on' : ''}" data-wm="star" data-uid="${m.uid}" title="${m.flagged ? 'Unstar' : 'Star'}">${icon(m.flagged ? 'star' : 'starOutline', 18)}</button>
+      <div class="grow" style="min-width:0">
+        <div class="row" style="gap:8px"><span class="wm-from grow ellipsis">${esc(who)}</span>${m.attachments ? icon('clip', 14) : ''}${m.answered ? `<span title="Replied">${icon('reply', 14)}</span>` : ''}<span class="muted tiny">${friendlyDate(m.date)}</span></div>
+        <div class="wm-subject ellipsis">${esc(m.subject)}</div>
+      </div></div>`;
+  }).join('');
+
+  const listPane = `<div class="list-pane wm-list" data-scroll="wml">
+    <div class="list-head">
+      <div class="row" style="margin-bottom:12px">
+        <div class="grow" style="min-width:0"><div class="brand-title ellipsis" style="font-size:22px">${esc(folder ? folderLabel(folder) : r.folder === 'INBOX' ? 'Inbox' : r.folder)}</div>
+          <div class="muted tiny ellipsis">${esc(acct?.email || '')}${list.total != null ? ` · ${list.total} email${list.total === 1 ? '' : 's'}` : ''}</div></div>
+        <button class="icon-btn" data-wm="refresh" title="Refresh">${list.loading ? '<span class="spinner"></span>' : icon('refresh')}</button>
+        <button class="btn btn-primary wm-compose-mobile" data-wm="compose" title="Compose">${icon('edit', 18)}</button>
+      </div>
+      ${mobileFolder}
+      <form class="search" data-wm-form="search">${icon('search', 18)}<input id="wm-q" class="input" name="q" placeholder="${acct?.isGmail ? 'Search mail (Gmail search works)' : 'Search mail'}" value="${esc(S.wm.q)}" enterkeyhint="search"></form>
+      <div class="row wm-toolbar">
+        <input type="checkbox" class="wm-check" data-wm="check-all" ${checked.length && checked.length === (list.messages || []).length ? 'checked' : ''} aria-label="Select all">
+        ${checked.length ? `<span class="small"><b>${checked.length}</b> selected</span>
+          <button class="icon-btn" data-wm="bulk-read" title="Mark as read">${icon('read', 19)}</button>
+          <button class="icon-btn" data-wm="bulk-unread" title="Mark as unread">${icon('mail', 19)}</button>
+          <button class="icon-btn" data-wm="move" title="Move to…">${icon('folder', 19)}</button>
+          <button class="icon-btn" data-wm="delete" title="Delete">${icon('trash', 19)}</button>`
+        : `<button class="chip ${S.wm.unread ? 'active' : ''}" data-wm="unread">Unread only</button>${S.wm.q ? `<button class="chip active" data-wm="clear-search">“${esc(S.wm.q)}” ✕</button>` : ''}`}
+        <span class="grow"></span>
+        ${pages > 1 ? `<span class="muted tiny">${S.wm.page + 1} / ${pages}</span><button class="icon-btn" data-wm="page" data-dir="-1" ${S.wm.page ? '' : 'disabled'} title="Newer">${icon('chevL', 18)}</button><button class="icon-btn" data-wm="page" data-dir="1" ${S.wm.page + 1 < pages ? '' : 'disabled'} title="Older">${icon('chevR', 18)}</button>` : ''}
+      </div>
+    </div>
+    ${list.error ? `<div class="small wm-folder-error" style="margin:12px">${esc(list.error)} <button class="btn btn-text" data-wm="refresh">Try again</button></div>` : ''}
+    ${rows ? `<div class="wm-rows">${rows}</div>` : list.loading ? '<div class="progress" style="margin:16px"><div></div></div>' : list.error ? '' : emptyState('inbox', S.wm.q ? 'No matches' : 'Nothing here', S.wm.q ? 'Try different words.' : 'This folder is empty.')}
+  </div>`;
+
+  const reader = r.uid ? wmReader(r) : emptyState('mail', 'Pick an email', 'Select an email to read it.');
+  return `<div class="wm ${r.uid ? 'has-msg' : ''}">${folderPane}<div class="split wm-split" style="--list-w:${listWidth()}px">${listPane}<div class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the email list (double-click to reset)" tabindex="0" data-splitter></div><div class="detail-pane" data-scroll="wmr">${reader}</div></div></div>`;
+}
+
+const addrText = (a) => (a ? (a.name ? `${a.name} <${a.address}>` : a.address) : '');
+function wmReader(r) {
+  const m = wmLoadMsg(r.acct, r.folder, r.uid);
+  const back = `<button class="btn btn-text wm-back" data-go="${esc(wmHash(r.acct, r.folder))}" style="margin-left:-10px">${icon('back', 18)} ${esc(r.folder === 'INBOX' ? 'Inbox' : r.folder.split(/[/.]/).pop())}</button>`;
+  if (m.loading) return `<div class="detail">${back}<div class="progress"><div></div></div></div>`;
+  if (m.error) return `<div class="detail">${back}${emptyState('mail', "Couldn't open that email", m.error)}</div>`;
+  const acct = wmAccount(r.acct);
+  const busy = S.wm.busy;
+  const att = (m.attachments || []).map((a) => {
+    const url = `/api/webmail/${enc(r.acct)}/attachment?${qs({ folder: r.folder, uid: r.uid, i: a.index })}`;
+    return `<a class="wm-attachment" href="${url}&download=1" title="Download ${esc(a.filename)}">${icon(isImage(a.filename) ? 'download' : 'clip', 18)}<span class="ellipsis">${esc(a.filename)}</span><span class="muted tiny">${fmtBytes(a.size)}</span></a>`;
+  }).join('');
+  const others = (list) => (list || []).map(addrText).join(', ');
+  return `<div class="detail wm-reader">
+    ${back}
+    <div class="row wrap wm-actions">
+      <button class="btn btn-tonal" data-wm="reply">${icon('reply', 18)} Reply</button>
+      ${(m.to?.length || 0) + (m.cc?.length || 0) > 1 ? `<button class="btn btn-ghost" data-wm="reply-all">${icon('replyAll', 18)} Reply all</button>` : ''}
+      <button class="btn btn-ghost" data-wm="forward">${icon('forward', 18)} Forward</button>
+      <span class="wm-icons">
+      <button class="icon-btn" data-wm="star" data-uid="${m.uid}" title="${m.flagged ? 'Unstar' : 'Star'}">${m.flagged ? `<span class="on">${icon('star')}</span>` : icon('starOutline')}</button>
+      <button class="icon-btn" data-wm="mark-unread" title="Mark as unread">${icon('mail')}</button>
+      <button class="icon-btn" data-wm="move" title="Move to…">${icon('folder')}</button>
+      <button class="icon-btn" data-wm="delete" title="Delete">${icon('trash')}</button></span>
+    </div>
+    ${acct?.smart ? `<div class="row wrap wm-smart-actions">
+      <button class="btn btn-primary" data-wm="pickup" ${busy ? 'disabled' : ''}>${busy === 'pickup' ? '<span class="spinner"></span>' : icon('spark', 18)} Pick up &amp; write</button>
+      <button class="btn btn-tonal" data-wm="interested" ${busy ? 'disabled' : ''}>${busy === 'interested' ? '<span class="spinner"></span>' : icon('download', 18)} I'm interested</button>
+      ${S.state.settings.wpMode === 'key' ? `<button class="btn btn-ghost" data-wm="to-wp" ${busy ? 'disabled' : ''}>${icon('send', 18)} Send to WordPress</button>` : ''}
+    </div>` : ''}
+    <h1>${esc(m.subject)}</h1>
+    <div class="row">
+      ${avatar(m.from?.name || m.from?.address || '?', domainOf(m.from?.address), true)}
+      <div class="grow" style="min-width:0"><div style="font-weight:700" class="ellipsis">${esc(m.from?.name || m.from?.address || 'Unknown')}</div>
+        <div class="muted small ellipsis">${esc(m.from?.address || '')}</div>
+        <div class="muted tiny ellipsis" title="${esc(others(m.to))}">To: ${esc(others(m.to) || '(nobody)')}${m.cc?.length ? ` · Cc: ${esc(others(m.cc))}` : ''}</div></div>
+      <div class="small" style="text-align:right;flex:none">${longDate(m.date)}</div>
+    </div>
+    ${att ? `<div class="wm-attachments">${att}</div>` : ''}
+    ${wmBody(r, m)}
+  </div>`;
+}
+const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`);
+function wmBody(r, m) {
+  const plain = !m.hasHtml || S.ui.plainText;
+  const toggle = m.hasHtml ? `<div class="segmented body-toggle">${[['', 'Formatted'], ['1', 'Plain text']].map(([v, l]) => `<button class="${(v === '1') === !!S.ui.plainText ? 'active' : ''}" data-action="body-view" data-plain="${v}">${l}</button>`).join('')}</div>` : '';
+  if (plain) return `${toggle}<div class="card pad"><div class="body-text">${esc(m.text || '')}</div></div>`;
+  return `${toggle}<div class="email-frame-wrap"><iframe class="email-frame" title="Email" src="/api/webmail/${enc(r.acct)}/view?${qs({ folder: r.folder, uid: r.uid })}" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe></div>`;
+}
+
+// ---------- compose
+function wmCompose({ mode = 'new', acct, m = null, r = null } = {}) {
+  const a = wmAccount(acct) || S.state.accounts[0];
+  const me = a.email.toLowerCase();
+  let to = ''; let cc = ''; let subject = '';
+  if (m && (mode === 'reply' || mode === 'reply-all')) {
+    to = addrText((m.replyTo?.length ? m.replyTo : [m.from])[0]);
+    if (mode === 'reply-all') cc = [...(m.to || []), ...(m.cc || [])].filter((x) => x?.address && x.address.toLowerCase() !== me && x.address !== m.from?.address).map(addrText).join(', ');
+    subject = /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`;
+  } else if (m && mode === 'forward') {
+    subject = /^fwd?:/i.test(m.subject) ? m.subject : `Fwd: ${m.subject}`;
+  }
+  S.wm.compose = { mode, acct: a.id, ref: m && r ? { folder: r.folder, uid: r.uid } : null, files: [], showCc: !!cc };
+  const note = mode === 'forward' ? `The original email${m.attachments?.length ? ` and its ${m.attachments.length} attachment${m.attachments.length === 1 ? '' : 's'}` : ''} will be included below your message.`
+    : mode !== 'new' ? 'The original email will be quoted below your reply.' : '';
+  modal(`<form class="modal-form wm-compose" data-wm-form="compose"><div class="modal-body stack" style="gap:10px">
+    <h2 style="font-size:21px">${{ new: 'New email', reply: 'Reply', 'reply-all': 'Reply all', forward: 'Forward' }[mode]}</h2>
+    ${S.state.accounts.length > 1 && mode === 'new' ? `<label class="field">From<select class="input" name="acct">${S.state.accounts.map((x) => `<option value="${esc(x.id)}" ${x.id === a.id ? 'selected' : ''}>${esc(x.displayName ? `${x.displayName} <${x.email}>` : x.email)}</option>`).join('')}</select></label>` : `<div class="muted small">From ${esc(a.displayName ? `${a.displayName} <${a.email}>` : a.email)}</div><input type="hidden" name="acct" value="${esc(a.id)}">`}
+    <label class="field">To<input class="input" name="to" value="${esc(to)}" autocomplete="email" multiple placeholder="name@example.com, …" ${mode === 'forward' || mode === 'new' ? 'autofocus' : ''}></label>
+    <div id="wm-cc" class="stack ${cc ? '' : 'hidden'}" style="gap:10px">
+      <label class="field">Cc<input class="input" name="cc" value="${esc(cc)}"></label>
+      <label class="field">Bcc<input class="input" name="bcc"></label>
+    </div>
+    ${cc ? '' : '<div><button type="button" class="btn btn-text" data-wm="show-cc" style="margin-left:-10px">Add Cc / Bcc</button></div>'}
+    <label class="field">Subject<input class="input" name="subject" value="${esc(subject)}"></label>
+    <label class="field">Message<textarea class="input" name="body" rows="12" ${mode.startsWith('reply') ? 'autofocus' : ''}></textarea></label>
+    ${note ? `<div class="muted small">${esc(note)}</div>` : ''}
+    <div class="row wrap" style="gap:8px"><label class="btn btn-ghost">${icon('clip', 18)} Attach files<input type="file" multiple hidden data-wm-change="attach"></label><div id="wm-files" class="row wrap" style="gap:6px"></div></div>
+    </div>
+    <div class="modal-foot account-foot"><div id="wm-error" class="small" role="alert"></div>
+      <div class="row" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close-modal">Discard</button>
+      <button type="submit" class="btn btn-primary">${icon('send', 18)} Send</button></div></div>
+  </form>`);
+}
+function renderComposeFiles() {
+  const box = $('#wm-files');
+  if (!box) return;
+  box.innerHTML = S.wm.compose.files.map((f, i) => `<span class="chip">${icon('clip', 14)} ${esc(f.name)} <span class="muted">${fmtBytes(f.size)}</span><button type="button" class="wm-file-x" data-wm="unattach" data-i="${i}" title="Remove">✕</button></span>`).join('');
+}
+const readAsBase64 = (file) => new Promise((resolve, reject) => {
+  const fr = new FileReader();
+  fr.onload = () => resolve(String(fr.result).split(',')[1] || '');
+  fr.onerror = () => reject(new Error(`Couldn't read ${file.name}`));
+  fr.readAsDataURL(file);
+});
+
+function wmMoveModal(acct, folder, uids) {
+  const fs = (Array.isArray(S.wm.folders[acct]) ? S.wm.folders[acct] : []).filter((f) => !f.noselect && f.path !== folder);
+  S.wm.moving = { acct, folder, uids };
+  modal(`<div class="modal-body stack"><h2 style="font-size:21px">Move ${uids.length === 1 ? 'email' : `${uids.length} emails`} to…</h2>
+    <div class="wm-move-list">${fs.map((f) => `<button class="wm-folder" data-wm="move-to" data-folder="${esc(f.path)}">${icon(FOLDER_ICONS[f.specialUse] || 'folder', 18)}<span class="grow ellipsis">${esc(f.specialUse ? folderLabel(f) : f.path)}</span></button>`).join('') || '<div class="muted small">No other folders yet.</div>'}</div>
+    <form class="row" data-wm-form="new-folder"><input class="input grow" name="path" placeholder="New folder, e.g. Press/2026" autocomplete="off"><button class="btn btn-tonal">Create &amp; move</button></form>
+  </div><div class="modal-foot"><div class="row" style="justify-content:flex-end"><button class="btn btn-ghost" data-action="close-modal">Cancel</button></div></div>`);
+}
+
+// After a delete or move: drop the emails from the list, and open the next one if one was open.
+function wmRemoved(r, uids) {
+  const k = listKeyOf(r);
+  const l = S.wm.lists[k];
+  let next = null;
+  if (l?.messages) {
+    const idx = l.messages.findIndex((x) => x.uid === r.uid);
+    for (const u of uids) { const x = l.messages.find((y) => y.uid === u); if (x && !x.seen) bumpUnseen(r.acct, r.folder, -1); }
+    l.messages = l.messages.filter((x) => !uids.includes(x.uid));
+    l.total = Math.max(0, (l.total || 0) - uids.length);
+    if (r.uid && uids.includes(r.uid)) next = l.messages[Math.min(Math.max(idx, 0), l.messages.length - 1)]?.uid || null;
+  }
+  for (const key of Object.keys(S.wm.lists)) if (key !== k && key.startsWith(`${r.acct}\u0000${r.folder}\u0000`)) delete S.wm.lists[key];
+  S.wm.checked.clear();
+  wmLoadFolders(r.acct, true);
+  if (r.uid && uids.includes(r.uid)) {
+    const wide = !window.matchMedia('(max-width: 1100px)').matches;
+    go(wmHash(r.acct, r.folder, wide ? next : null));
+  } else render();
+}
+
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-wm]');
+  if (!t) return;
+  const r = wmRoute() || {};
+  const act = t.dataset.wm;
+  const uid = Number(t.dataset.uid) || r.uid;
+  const selected = () => (S.wm.checked.size ? [...S.wm.checked] : r.uid ? [r.uid] : []);
+  if (act === 'check' || act === 'star') e.stopPropagation();
+  try {
+    switch (act) {
+      case 'folder': S.wm.page = 0; S.wm.checked.clear(); go(wmHash(t.dataset.acct, t.dataset.folder)); break;
+      case 'acct-toggle': {
+        const id = t.dataset.acct;
+        if (id === r.acct) { S.wm.open[id] = !S.wm.open[id]; if (!S.wm.open[id]) { render(); break; } }
+        S.wm.open[id] = true;
+        if (id !== r.acct) { S.wm.page = 0; S.wm.checked.clear(); go(wmHash(id, 'INBOX')); } else render();
+        break;
+      }
+      case 'folders-retry': wmLoadFolders(t.dataset.acct, true); render(); break;
+      case 'open': {
+        if (e.target.closest('.wm-check,.wm-star')) break;
+        go(wmHash(r.acct, r.folder, uid));
+        break;
+      }
+      case 'check': {
+        if (t.checked) S.wm.checked.add(uid); else S.wm.checked.delete(uid);
+        render();
+        break;
+      }
+      case 'check-all': {
+        const l = S.wm.lists[listKeyOf(r)];
+        if (t.checked) for (const m of l?.messages || []) S.wm.checked.add(m.uid); else S.wm.checked.clear();
+        render();
+        break;
+      }
+      case 'refresh': wmLoadList(r, true); wmLoadFolders(r.acct, true); render(); break;
+      case 'unread': S.wm.unread = !S.wm.unread; S.wm.page = 0; render(); break;
+      case 'clear-search': S.wm.q = ''; S.wm.page = 0; render(); break;
+      case 'page': S.wm.page = Math.max(0, S.wm.page + Number(t.dataset.dir)); S.wm.checked.clear(); render(); $('[data-scroll="wml"]')?.scrollTo(0, 0); break;
+      case 'star': {
+        const l = S.wm.lists[listKeyOf(r)];
+        const row = l?.messages?.find((x) => x.uid === uid);
+        const msg = S.wm.msgs[msgKeyOf(r.acct, r.folder, uid)];
+        const flagged = !(row?.flagged ?? msg?.flagged);
+        if (row) row.flagged = flagged;
+        if (msg && !msg.loading) msg.flagged = flagged;
+        render();
+        await api(`/api/webmail/${enc(r.acct)}/flags`, { method: 'POST', body: { folder: r.folder, uids: [uid], flagged } });
+        break;
+      }
+      case 'bulk-read':
+      case 'bulk-unread':
+      case 'mark-unread': {
+        const uids = act === 'mark-unread' ? [r.uid] : selected();
+        const seen = act === 'bulk-read';
+        await api(`/api/webmail/${enc(r.acct)}/flags`, { method: 'POST', body: { folder: r.folder, uids, seen } });
+        const l = S.wm.lists[listKeyOf(r)];
+        for (const x of l?.messages || []) if (uids.includes(x.uid) && x.seen !== seen) { x.seen = seen; bumpUnseen(r.acct, r.folder, seen ? -1 : 1); }
+        for (const u of uids) delete S.wm.msgs[msgKeyOf(r.acct, r.folder, u)];
+        S.wm.checked.clear();
+        if (act === 'mark-unread') { toast('Marked as unread.'); go(wmHash(r.acct, r.folder)); } else render();
+        break;
+      }
+      case 'delete': {
+        const uids = selected();
+        if (!uids.length) break;
+        // No Bin to move it to (or it's already in the Bin): this deletes for good, so ask first.
+        const fs = Array.isArray(S.wm.folders[r.acct]) ? S.wm.folders[r.acct] : null;
+        const bin = fs?.find((f) => f.specialUse === '\\Trash');
+        if (fs && (!bin || bin.path === r.folder) && !confirm(`${uids.length === 1 ? 'This email' : `These ${uids.length} emails`} will be deleted for good${bin ? '' : " (this account has no Bin folder)"}. Delete?`)) break;
+        const res = await api(`/api/webmail/${enc(r.acct)}/delete`, { method: 'POST', body: { folder: r.folder, uids } });
+        toast(res.permanent ? `Deleted ${uids.length === 1 ? 'for good' : `${uids.length} emails for good`}.` : `Moved ${uids.length === 1 ? '' : `${uids.length} emails `}to the Bin.`);
+        wmDirty(r.acct, res.trash);
+        wmRemoved(r, uids);
+        break;
+      }
+      case 'move': {
+        const uids = selected();
+        if (uids.length) wmMoveModal(r.acct, r.folder, uids);
+        break;
+      }
+      case 'move-to': {
+        const mv = S.wm.moving;
+        const res = await api(`/api/webmail/${enc(mv.acct)}/move`, { method: 'POST', body: { folder: mv.folder, uids: mv.uids, dest: t.dataset.folder } });
+        closeModal();
+        toast(`Moved to ${res.dest}.`);
+        wmDirty(mv.acct, res.dest);
+        wmRemoved({ ...r, acct: mv.acct, folder: mv.folder }, mv.uids);
+        break;
+      }
+      case 'compose': wmCompose({ mode: 'new', acct: r.acct }); break;
+      case 'reply':
+      case 'reply-all':
+      case 'forward': wmCompose({ mode: act, acct: r.acct, m: S.wm.msgs[msgKeyOf(r.acct, r.folder, r.uid)], r }); break;
+      case 'show-cc': $('#wm-cc')?.classList.remove('hidden'); t.remove(); break;
+      case 'unattach': S.wm.compose.files.splice(Number(t.dataset.i), 1); renderComposeFiles(); break;
+      case 'pickup':
+      case 'interested':
+      case 'to-wp': {
+        S.wm.busy = act;
+        render();
+        try {
+          if (act === 'to-wp') {
+            const part = selectedEmailHtml();
+            const { key } = await api(`/api/webmail/${enc(r.acct)}/import`, { method: 'POST', body: { folder: r.folder, uid: r.uid } });
+            await api(`/api/mails/${enc(key)}/wordpress`, { method: 'POST', body: { content: part } });
+            toast('Draft made on WordPress from this email.');
+          } else if (act === 'pickup') {
+            toast('Picking up: marking as read and grabbing assets…');
+            const res = await api(`/api/webmail/${enc(r.acct)}/pickup`, { method: 'POST', body: { folder: r.folder, uid: r.uid } });
+            const files = res.mail?.downloadedFiles?.length || 0;
+            if (files) toast(`Press kit: ${files} file${files === 1 ? '' : 's'} downloaded.`);
+            skippedToast(res.skipped);
+            if (res.moveError) toast(res.moveError, true); else if (res.movedTo) { toast(`Moved to ${res.movedTo} in your mailbox.`); wmDirty(r.acct, r.folder); }
+            toast(`${providerName(S.state.settings.aiProvider)} is writing your draft.`);
+            S.articles = await api('/api/articles').catch(() => S.articles);
+            go(`#/article/${enc(res.articleId)}`);
+          } else {
+            const res = await api(`/api/webmail/${enc(r.acct)}/interested`, { method: 'POST', body: { folder: r.folder, uid: r.uid } });
+            const n = res.mail?.downloadedFiles?.length || 0;
+            toast(`${n} file${n === 1 ? '' : 's'} saved${res.mail?.savedZip ? ` · zip saved to ${res.mail.savedZip}` : ''}. Find it under Smart → Interested.`);
+            skippedToast(res.mail?.skipped);
+            if (n && S.state.settings.autoZipToDevice) triggerDownload(`/api/mails/${enc(res.key)}/zip`);
+          }
+        } catch (err) { toast(err.message, true); }
+        S.wm.busy = null;
+        render();
+        break;
+      }
+      default: break;
+    }
+  } catch (err) { toast(err.message, true); }
+});
+
+document.addEventListener('change', async (e) => {
+  const t = e.target;
+  if (t.dataset.wmChange === 'folder') {
+    const [acct, folder] = t.value.split('|').map(dec);
+    S.wm.page = 0;
+    S.wm.checked.clear();
+    go(wmHash(acct, folder));
+  }
+  if (t.dataset.wmChange === 'attach') {
+    const total = () => S.wm.compose.files.reduce((n, f) => n + f.size, 0);
+    for (const file of t.files) {
+      if (total() + file.size > 25 * 1024 * 1024) { toast(`${file.name} would take the email over 25 MB, the most most mail servers accept.`, true); continue; }
+      S.wm.compose.files.push({ name: file.name, type: file.type, size: file.size, data: await readAsBase64(file) });
+    }
+    t.value = '';
+    renderComposeFiles();
+  }
+});
+
+document.addEventListener('submit', async (e) => {
+  const f = e.target;
+  const kind = f.dataset.wmForm;
+  if (!kind) return;
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(f));
+  const r = wmRoute() || {};
+  const btn = f.querySelector('[type=submit],button:not([type])');
+  if (kind === 'search') {
+    S.wm.q = String(data.q || '').trim();
+    S.wm.page = 0;
+    S.wm.checked.clear();
+    if (r.uid) go(wmHash(r.acct, r.folder)); else render();
+    return;
+  }
+  if (kind === 'new-folder') {
+    const mv = S.wm.moving;
+    const path = String(data.path || '').trim();
+    if (!path) return;
+    try {
+      if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>'; }
+      const made = await api(`/api/accounts/${enc(mv.acct)}/folders`, { method: 'POST', body: { name: path } });
+      const dest = made.path || made.folder || path;
+      const res = await api(`/api/webmail/${enc(mv.acct)}/move`, { method: 'POST', body: { folder: mv.folder, uids: mv.uids, dest } });
+      closeModal();
+      toast(`Moved to ${res.dest}.`);
+      wmRemoved({ ...r, acct: mv.acct, folder: mv.folder }, mv.uids);
+    } catch (err) {
+      toast(err.message, true);
+      if (btn) { btn.disabled = false; btn.textContent = 'Create & move'; }
+    }
+    return;
+  }
+  if (kind === 'compose') {
+    const c = S.wm.compose;
+    $('#wm-error').textContent = '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Sending…'; }
+    try {
+      const body = { to: data.to, cc: data.cc, bcc: data.bcc, subject: data.subject, body: data.body, attachments: c.files.map(({ name, type, data: d }) => ({ name, type, data: d })) };
+      if (c.mode === 'reply' || c.mode === 'reply-all') body.reply = c.ref;
+      if (c.mode === 'forward') body.forward = c.ref;
+      const res = await api(`/api/webmail/${enc(data.acct || c.acct)}/send`, { method: 'POST', body });
+      closeModal();
+      S.wm.compose = null;
+      toast('Sent.');
+      if (res.warning) toast(res.warning, true);
+      if (c.ref) { delete S.wm.msgs[msgKeyOf(c.acct, c.ref.folder, c.ref.uid)]; wmDirty(c.acct, c.ref.folder); }
+      if (res.sentFolder) wmDirty(data.acct || c.acct, res.sentFolder);
+      render();
+    } catch (err) {
+      $('#wm-error').textContent = err.message;
+      if (btn) { btn.disabled = false; btn.innerHTML = `${icon('send', 18)} Try again`; }
+    }
+  }
+});
+
+// New mail: refresh the open folder every minute while the Mail view is on screen.
+setInterval(() => {
+  const r = wmRoute();
+  if (!r || document.hidden || !S.state || $('#modal-root')?.children.length) return;
+  wmLoadList(r, true);
+  wmLoadFolders(r.acct, true);
+}, 60_000);
 
 // ---------------------------------------------------------------- folder picker (server-side folders)
 async function openFolderPicker(start) {
@@ -1364,6 +1883,7 @@ document.addEventListener('click', async (e) => {
       if (confirm('Delete this draft?')) { await api(`/api/articles/${enc(id)}`, { method: 'DELETE' }); go('#/articles'); }
       break;
     case 'add-account': accountModal(null); break;
+    case 'add-gmail': accountModal(null, { gmail: true }); break;
     case 'edit-account': accountModal(S.state.accounts.find((a) => a.id === id)); break;
     case 'remove-account': {
       const a = S.state.accounts.find((x) => x.id === id);
@@ -1437,6 +1957,12 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', async (e) => {
   const t = e.target;
   if (t.dataset.change === 'account') { S.ui.account = t.value; render(); return; }
+  if (t.dataset.accountSmart) {
+    const on = t.checked;
+    await api(`/api/accounts/${enc(t.dataset.accountSmart)}/smart`, { method: 'PUT', body: { smart: on } }).catch((err) => toast(err.message, true));
+    toast(on ? 'Smart features on. Scanning this inbox now…' : 'Smart features off. This inbox is plain email in Mail now.');
+    return;
+  }
   if (t.dataset.change === 'category') {
     await api(`/api/mails/${enc(t.dataset.key)}/category`, { method: 'POST', body: { category: t.value } }).catch((err) => toast(err.message, true));
     return;
@@ -1509,9 +2035,13 @@ document.addEventListener('submit', async (e) => {
       case 'account': {
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Testing connection…'; }
         $('#account-error').textContent = '';
-        await api('/api/accounts', { method: 'POST', body: { ...data, secure: f.secure.checked, imapPort: Number(data.imapPort) || 993 } });
+        const secure = f.secure?.type === 'checkbox' ? f.secure.checked : true;
+        const editing = !!data.id;
+        const body = { ...data, secure, imapPort: Number(data.imapPort) || 993, smtpPort: Number(data.smtpPort) || null };
+        if (!editing) body.smart = !!f.smart?.checked; else delete body.smart;
+        await api('/api/accounts', { method: 'POST', body });
         closeModal();
-        toast('Account added. Scanning now…');
+        toast(editing ? 'Account saved.' : body.smart ? 'Account added. Scanning now…' : 'Account added. Find it in Mail.');
         break;
       }
       case 'secret':

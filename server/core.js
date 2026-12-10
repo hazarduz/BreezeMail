@@ -7,6 +7,7 @@ import { EventEmitter } from 'node:events';
 import { db, getSettings, getSetting, setSetting, rowToMail } from './db.js';
 import { decrypt, encrypt } from './crypto.js';
 import { scanAccount, fetchFull, markRead, buildMail, moveToFolder } from './mail.js';
+import * as webmail from './webmail.js';
 import { downloadAssets } from './downloader.js';
 import { writeArticle, splitTitle, aiProvider } from './writer.js';
 import { sendPost, sendDraft, articleHtml, pickFeaturedImage, UPLOADABLE } from './wordpress.js';
@@ -35,7 +36,14 @@ export const getAccount = (id) => db.prepare('SELECT * FROM accounts WHERE id = 
 export const publicAccount = (a) => ({
   id: a.id, email: a.email, displayName: a.display_name, imapHost: a.imap_host, imapPort: a.imap_port,
   secure: !!a.secure, username: a.username, mailbox: a.mailbox, hasPassword: !!a.password_enc, pickupFolder: a.pickup_folder || '',
+  smart: a.smart !== 0, smtpHost: a.smtp_host || '', smtpPort: a.smtp_port || null, smtpDefault: webmail.smtpSettings({ ...a, smtp_host: '' }), isGmail: webmail.isGmail(a),
 });
+/** Smart features (scan, sort, pick up & write) on or off for one inbox. Off = plain webmail. */
+export function setSmart(id, on) {
+  db.prepare('UPDATE accounts SET smart = ? WHERE id = ?').run(on ? 1 : 0, id);
+  changed('accounts');
+  changed('mails');
+}
 export const passwordFor = (a) => passwordOf(a);
 export function setPickupFolder(id, folder) {
   db.prepare('UPDATE accounts SET pickup_folder = ? WHERE id = ?').run(folder || null, id);
@@ -51,17 +59,20 @@ export function saveAccount(input, password) {
   const id = input.id || randomUUID();
   const existing = getAccount(id);
   const pwEnc = password ? encrypt(password) : existing?.password_enc ?? null;
-  db.prepare(`INSERT INTO accounts(id, email, display_name, imap_host, imap_port, secure, username, mailbox, password_enc)
-    VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email, display_name=excluded.display_name,
+  db.prepare(`INSERT INTO accounts(id, email, display_name, imap_host, imap_port, secure, username, mailbox, password_enc, smtp_host, smtp_port, smart)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email, display_name=excluded.display_name,
     imap_host=excluded.imap_host, imap_port=excluded.imap_port, secure=excluded.secure, username=excluded.username,
-    mailbox=excluded.mailbox, password_enc=excluded.password_enc`).run(
+    mailbox=excluded.mailbox, password_enc=excluded.password_enc, smtp_host=excluded.smtp_host, smtp_port=excluded.smtp_port`).run(
     id, input.email, input.displayName || '', input.imapHost, Number(input.imapPort) || 993, input.secure ? 1 : 0,
     input.username || input.email, input.mailbox || 'INBOX', pwEnc,
+    String(input.smtpHost || '').trim() || null, Number(input.smtpPort) || null, input.smart === undefined ? (existing?.smart ?? 1) : input.smart ? 1 : 0,
   );
+  webmail.forget(id);
   changed('accounts');
   return getAccount(id);
 }
 export function deleteAccount(id) {
+  webmail.forget(id);
   db.prepare('DELETE FROM accounts WHERE id = ?').run(id);
   changed('accounts');
 }
@@ -69,6 +80,9 @@ export function accountRowFor(input, password) {
   return { id: input.id || 'test', email: input.email, imap_host: input.imapHost, imap_port: Number(input.imapPort) || 993,
     secure: input.secure ? 1 : 0, username: input.username || input.email, mailbox: input.mailbox || 'INBOX', password };
 }
+
+// An email the smart inbox kept may come from any folder (Pick up in the Mail view).
+const inMailFolder = (account, mail) => (mail.folder ? { ...account, mailbox: mail.folder } : account);
 
 // ---------- mails ----------
 // Emails saved before 0.9.2 whose "plain text" part was really HTML source: tidy their
@@ -102,7 +116,7 @@ if (!getSetting('repaired:htmlBodies')) {
 export function listMails() {
   return db.prepare(`SELECT key, account_id, uid, uid_validity, from_name, from_email, subject, date, preview, category, confidence,
     manual_category, seen_on_server, status, attachment_names, press_kit_links, download_folder, downloaded_files, manual_links, partial, moved_to, wp_edit_link, wp_sent_at
-    FROM mails ORDER BY date DESC LIMIT 5000`).all().map((r) => rowToMail(r, { withBody: false }));
+    FROM mails WHERE account_id IN (SELECT id FROM accounts WHERE smart != 0) ORDER BY date DESC LIMIT 5000`).all().map((r) => rowToMail(r, { withBody: false }));
 }
 export const getMail = (key) => rowToMail(db.prepare('SELECT * FROM mails WHERE key = ?').get(key));
 
@@ -116,9 +130,9 @@ export const setCategory = (key, category) => updateMail(key, { category, manual
 export const setStatus = (key, s) => updateMail(key, { status: s });
 
 const insertMail = db.prepare(`INSERT OR IGNORE INTO mails(key, account_id, uid, uid_validity, from_name, from_email, subject, date, preview,
-  body_text, body_html, category, confidence, seen_on_server, attachment_names, press_kit_links, partial)
+  body_text, body_html, category, confidence, seen_on_server, attachment_names, press_kit_links, partial, folder)
   VALUES(:key, :account_id, :uid, :uid_validity, :from_name, :from_email, :subject, :date, :preview, :body_text, :body_html,
-  :category, :confidence, :seen_on_server, :attachment_names, :press_kit_links, :partial)`);
+  :category, :confidence, :seen_on_server, :attachment_names, :press_kit_links, :partial, :folder)`);
 
 export async function scanAll() {
   if (status.scanning) return { found: 0, errors: ['A scan is already running.'] };
@@ -129,7 +143,7 @@ export async function scanAll() {
   let found = 0;
   try {
     const known = new Set(db.prepare('SELECT key FROM mails').all().map((r) => r.key));
-    for (const a of listAccounts()) {
+    for (const a of listAccounts().filter((x) => x.smart !== 0)) {
       status.scanStatus = `Scanning ${a.display_name || a.email}…`;
       changed('status');
       try {
@@ -175,11 +189,11 @@ export async function markInterested(key) {
   if (mail.movedTo) throw Object.assign(new Error(`This email was moved to ${mail.movedTo} on your mail server, so BreezeMail can't fetch it again.`), { userFacing: true });
   try {
     setBusy(key, 'Marking as read…');
-    await markRead(account, pw, mail);
+    await markRead(inMailFolder(account, mail), pw, mail);
     updateMail(key, { seen_on_server: 1, status: mail.status === 'pickedUp' ? 'pickedUp' : 'interested' });
 
     setBusy(key, 'Fetching full email…');
-    const { msg, parsed } = await fetchFull(account, pw, mail);
+    const { msg, parsed } = await fetchFull(inMailFolder(account, mail), pw, mail);
     if (mail.partial) {
       const fresh = buildMail(account, mail.uidValidity, msg, parsed);
       updateMail(key, {
@@ -229,10 +243,10 @@ async function moveIfChosen(mail) {
   const account = getAccount(mail.accountId);
   const folder = account?.pickup_folder;
   if (!folder || mail.movedTo) return {};
-  if (folder === (account.mailbox || 'INBOX')) return {};
+  if (folder === (mail.folder || account.mailbox || 'INBOX')) return {};
   try {
     setBusy(mail.key, `Moving to ${folder}…`);
-    await moveToFolder(account, passwordOf(account), mail, folder);
+    await moveToFolder(inMailFolder(account, mail), passwordOf(account), mail, folder);
     updateMail(mail.key, { moved_to: folder, seen_on_server: 1 });
     return { movedTo: folder };
   } catch (e) {
@@ -260,6 +274,54 @@ export async function pickUp(key) {
   // its own copy, so the article, email and press kit all still work afterwards.
   const moved = await moveIfChosen(getMail(key));
   return { mail: getMail(key), articleId: art, ...zip, ...moved };
+}
+
+// ---------- Mail view (webmail) ----------
+/** Account + password for the Mail view, or a friendly error. */
+export function mailAccount(id) {
+  const a = getAccount(id);
+  if (!a) throw Object.assign(new Error('That account no longer exists.'), { userFacing: true, status: 404 });
+  return { account: a, password: passwordOf(a) };
+}
+
+// Emails the smart inbox kept a copy of, matched by account, folder and UID.
+function storedRows(account, folder, uidValidity, uids) {
+  if (!uids.length) return [];
+  const scanned = account.mailbox || 'INBOX';
+  return db.prepare(`SELECT key, folder, uid FROM mails WHERE account_id = ? AND uid_validity = ? AND uid IN (${uids.map(() => '?').join(',')})`)
+    .all(account.id, String(uidValidity), ...uids.map(Number))
+    .filter((r) => (r.folder || scanned) === folder);
+}
+
+/** Keeps the smart inbox in step after something changes in the Mail view. */
+export function syncStored(account, folder, uidValidity, uids, change) {
+  const rows = storedRows(account, folder, uidValidity, [].concat(uids));
+  for (const r of rows) {
+    if (change.seen !== undefined) updateMail(r.key, { seen_on_server: change.seen ? 1 : 0 });
+    if (change.movedTo) {
+      const hasArticle = db.prepare('SELECT 1 FROM articles WHERE mail_key = ?').get(r.key);
+      // Deleted and never written up: drop it from the smart inbox too.
+      if (change.deleted && !hasArticle) { db.prepare('DELETE FROM mails WHERE key = ?').run(r.key); changed('mails'); } else updateMail(r.key, { moved_to: change.movedTo });
+    }
+  }
+  return rows.length;
+}
+
+/** Brings an email from any folder into the smart inbox, so Pick up and I'm interested work on it. Returns its key. */
+export async function importFromMailView(accountId, folder, uid) {
+  const { account, password } = mailAccount(accountId);
+  if (account.smart === 0) throw Object.assign(new Error(`Smart features are off for ${account.email}. Turn them on in Accounts to pick up its emails.`), { userFacing: true });
+  const { msg, parsed, uidValidity } = await webmail.rawMessage(account, password, folder, uid);
+  const existing = storedRows(account, folder, uidValidity, [Number(uid)])[0];
+  if (existing) return existing.key;
+  const row = buildMail(account, uidValidity, msg, parsed);
+  if (folder !== (account.mailbox || 'INBOX')) {
+    row.key = `${account.id}:${folder}:${uidValidity}:${msg.uid}`;
+    row.folder = folder;
+  }
+  insertMail.run(row);
+  changed('mails');
+  return row.key;
 }
 
 // ---------- WordPress ----------

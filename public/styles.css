@@ -280,3 +280,66 @@ label.folder-row { cursor: pointer; }
 .long-sentence { background: color-mix(in srgb, #f59e0b 16%, transparent); border-bottom: 2px solid color-mix(in srgb, #f59e0b 70%, transparent); border-radius: 3px; padding: 0 1px; }
 .readability-note { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; margin-bottom: 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, #f59e0b 45%, var(--border)); background: color-mix(in srgb, #f59e0b 8%, transparent); }
 .readability-note svg { flex: none; margin-top: 2px; color: #d97706; }
+
+/* ---------- Mail (webmail) ---------- */
+.wm { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: 100%; overflow: hidden; }
+.wm-folders { overflow-y: auto; border-right: 1px solid var(--border); padding: 18px 10px 30px; display: flex; flex-direction: column; gap: 6px; }
+.wm-compose-btn { justify-content: center; margin: 0 4px 10px; }
+.wm-account { display: flex; flex-direction: column; }
+.wm-account-head { display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: var(--radius-sm); cursor: pointer; min-width: 0; }
+.wm-account-head:hover { background: var(--surface-2); }
+.wm-account-head .avatar { width: 30px; height: 30px; font-size: 13px; flex: none; }
+.wm-smart { color: var(--brand); display: inline-flex; }
+.wm-folder-list { display: flex; flex-direction: column; gap: 1px; padding: 2px 0 8px; }
+.wm-folder { display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px calc(12px + var(--depth, 0) * 14px); border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; border-radius: 10px; cursor: pointer; min-width: 0; width: 100%; }
+.wm-folder svg { flex: none; color: var(--muted); }
+.wm-folder:hover { background: var(--surface-2); }
+.wm-folder.active { background: var(--primary-soft); font-weight: 700; }
+.wm-folder.active svg { color: var(--brand); }
+.wm-count { font-size: 12px; font-weight: 700; color: var(--brand); }
+.wm-folder-sep { height: 1px; background: var(--border); margin: 6px 10px; }
+.wm-folder-error { color: var(--danger); padding: 6px 10px; }
+.wm-folder-select, .wm-compose-mobile, .wm-back { display: none; }
+.wm-list .search { margin: 0; }
+.wm-toolbar { gap: 6px; margin-top: 10px; min-height: 40px; flex-wrap: wrap; }
+.wm-toolbar .icon-btn { width: 36px; height: 36px; }
+.wm-check { width: 18px; height: 18px; accent-color: var(--brand); flex: none; margin: 0 6px 0 2px; cursor: pointer; }
+.wm-rows { display: flex; flex-direction: column; padding: 4px 10px 30px; }
+.wm-row { display: flex; align-items: center; gap: 6px; padding: 10px 10px 10px 6px; border-radius: 12px; cursor: pointer; border: 1px solid transparent; }
+.wm-row + .wm-row { margin-top: 2px; }
+.wm-row:hover { background: var(--surface); border-color: var(--border); }
+.wm-row.selected { background: color-mix(in srgb, var(--brand) 9%, var(--surface)); border-color: color-mix(in srgb, var(--brand) 40%, var(--border)); }
+.wm-row.checked { background: var(--primary-soft); }
+.wm-from { font-weight: 550; }
+.wm-subject { color: var(--muted); font-size: 14px; margin-top: 1px; }
+.wm-row.unread .wm-from { font-weight: 800; }
+.wm-row.unread .wm-subject { color: var(--text); font-weight: 650; }
+.wm-row.unread .wm-from::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); margin-right: 7px; vertical-align: 1px; }
+.wm-row svg { color: var(--muted); flex: none; }
+.wm-star { border: 0; background: none; padding: 4px; color: var(--muted); cursor: pointer; display: inline-flex; border-radius: 8px; flex: none; }
+.wm-star:hover { background: var(--surface-2); }
+.wm-star.on, .wm-star.on svg, .icon-btn .on { color: #f5b301; }
+.wm-actions { gap: 8px; margin: 4px 0 10px; }
+.wm-smart-actions { gap: 8px; padding: 10px 12px; margin-bottom: 6px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--brand) 6%, var(--surface)); border: 1px solid color-mix(in srgb, var(--brand) 25%, var(--border)); }
+.wm-attachments { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.wm-attachment { display: inline-flex; align-items: center; gap: 8px; max-width: 280px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: inherit; font-size: 14px; }
+.wm-attachment:hover { border-color: var(--brand); }
+.wm-move-list { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow-y: auto; margin: 0 -10px; }
+.wm-compose textarea { resize: vertical; min-height: 180px; font: inherit; line-height: 1.5; }
+.wm-file-x { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 0 0 4px; font: inherit; }
+.account-smart { display: flex; align-items: center; gap: 10px; flex-basis: 100%; padding-top: 10px; border-top: 1px solid var(--border); margin-top: 4px; }
+@media (max-width: 1100px) {
+  .wm { grid-template-columns: minmax(0, 1fr); }
+  .wm-folders { display: none; }
+  .wm-folder-select { display: block; width: 100%; margin-bottom: 10px; }
+  .wm-compose-mobile { display: inline-flex; }
+  .wm-back { display: inline-flex; }
+  .wm.has-msg .split > .list-pane { display: none; }
+  .wm.has-msg .split > .detail-pane { display: block; }
+}
+.wm-icons { display: inline-flex; gap: 2px; margin-left: auto; }
+@media (max-width: 640px) {
+  .wm-actions { gap: 6px; }
+  .wm-actions > .btn { padding-left: 11px; padding-right: 11px; font-size: 14px; gap: 5px; }
+  .wm-smart-actions .btn { flex: 1 1 130px; justify-content: center; padding-left: 10px; padding-right: 10px; font-size: 14px; }
+}

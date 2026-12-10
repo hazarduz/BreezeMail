@@ -3,6 +3,14 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.15.0] - 2026-12-10
+
+- New Mail section: a full webmail client for every account, with folders, search, reply, reply all, forward, compose with attachments, star, mark unread, move to folder and delete
+- Connect Gmail with the new Add Gmail button (uses a Google app password)
+- Pick up & write, I'm interested and Send to WordPress work from any email you open in Mail
+- Smart features switch per account: turn it off for personal inboxes so they're never scanned and the press actions don't appear
+- Outgoing (SMTP) server can be set per account
+
 ## [0.14.0] - 2026-12-09
 
 - New: press kit files and attachments over 10 MB are skipped, so trailers and b-roll don't fill your server. Skipped files are listed in the kit's _email.txt, and a message tells you which ones.

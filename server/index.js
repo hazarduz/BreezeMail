@@ -11,6 +11,7 @@ import { PRESETS, presetFor, discover, testConnection, explainImapError, listFol
 import { IMAGE_EXT, sanitizeName, sanitizeEmailHtml } from './links.js';
 import { checkForUpdate, applyUpdate, collectUpdateHelpers } from './updater.js';
 import * as core from './core.js';
+import * as webmail from './webmail.js';
 import { listModels } from './gemini.js';
 import { PROVIDERS, providerReady, listProviderModels } from './writer.js';
 import { pullOllamaModel } from './openai-compat.js';
@@ -19,7 +20,9 @@ import { browse, makeFolder, checkWritableFolder, diagnoseFolder, whoAmI } from 
 
 const app = express();
 if (config.trustProxy) app.set('trust proxy', true);
-app.use(express.json({ limit: '2mb' }));
+const jsonSmall = express.json({ limit: '2mb' });
+const jsonLarge = express.json({ limit: '40mb' }); // sending email with attachments
+app.use((req, res, next) => (/^\/api\/webmail\/[^/]+\/send$/.test(req.path) ? jsonLarge : jsonSmall)(req, res, next));
 app.use(cookieParser());
 
 // ---------- auth ----------
@@ -171,12 +174,10 @@ app.get('/api/mails/:key', (req, res) => {
 });
 // The email as its sender designed it, for a sandboxed frame in the app. Scripts are
 // stripped and blocked; images and styles load from the sender's servers.
-app.get('/api/mails/:key/view', (req, res) => {
-  const m = core.getMail(req.params.key);
-  if (!m?.bodyHtml) return res.status(404).end();
+function sendEmailHtml(res, cleanHtml) {
   const head = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank">
 <style>html{background:#fff;color-scheme:light}body{margin:0;padding:16px;font:15px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1a1a1a;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}</style>`;
-  let html = sanitizeEmailHtml(m.bodyHtml);
+  let html = cleanHtml;
   html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (h) => `${h}${head}`) : `<!doctype html><html><head>${head}</head><body>${html}</body></html>`;
   res.set({
     'Content-Type': 'text/html; charset=utf-8',
@@ -186,6 +187,11 @@ app.get('/api/mails/:key/view', (req, res) => {
     'X-Content-Type-Options': 'nosniff',
   });
   res.send(html);
+}
+app.get('/api/mails/:key/view', (req, res) => {
+  const m = core.getMail(req.params.key);
+  if (!m?.bodyHtml) return res.status(404).end();
+  sendEmailHtml(res, sanitizeEmailHtml(m.bodyHtml));
 });
 // ---------- "after pick up, move to…" folders ----------
 function accountOr404(id) {
@@ -209,6 +215,90 @@ app.post('/api/accounts/:id/folders', wrap(async (req, res) => {
   if (existing.some((f) => f.path.toLowerCase() === wanted.toLowerCase())) return res.json({ path: existing.find((f) => f.path.toLowerCase() === wanted.toLowerCase()).path, folders: existing });
   const path = await createFolder(a, core.passwordFor(a), wanted).catch(imapFail(a));
   res.json({ path, folders: await listFolders(a, core.passwordFor(a)).catch(imapFail(a)) });
+}));
+// ---------- Mail view (webmail) ----------
+// Every route works on one account's folder; uids are the server's message numbers.
+const mailRoute = (fn) => wrap(async (req, res) => {
+  const { account, password } = core.mailAccount(req.params.id);
+  try {
+    await fn(req, res, account, password);
+  } catch (e) {
+    if (e.userFacing || res.headersSent) throw e;
+    await imapFail(account)(e);
+  }
+});
+const folderOf = (req) => String(req.query.folder || req.body?.folder || 'INBOX');
+app.put('/api/accounts/:id/smart', wrap(async (req, res) => {
+  accountOr404(req.params.id);
+  core.setSmart(req.params.id, !!req.body?.smart);
+  res.json({ ok: true });
+  if (req.body?.smart) core.scanAll().catch(() => {});
+}));
+app.get('/api/webmail/:id/folders', mailRoute(async (req, res, a, pw) => res.json({ folders: await webmail.folders(a, pw) })));
+app.get('/api/webmail/:id/messages', mailRoute(async (req, res, a, pw) => {
+  res.json(await webmail.listMessages(a, pw, folderOf(req), { page: Math.max(0, Number(req.query.page) || 0), pageSize: Math.min(100, Number(req.query.size) || 50), q: String(req.query.q || '').trim(), unread: req.query.unread === '1' }));
+}));
+app.get('/api/webmail/:id/message', mailRoute(async (req, res, a, pw) => {
+  const m = await webmail.readMessage(a, pw, folderOf(req), Number(req.query.uid));
+  core.syncStored(a, m.folder, m.uidValidity, [m.uid], { seen: true });
+  res.json(m);
+}));
+app.get('/api/webmail/:id/view', async (req, res) => {
+  try {
+    const { account, password } = core.mailAccount(req.params.id);
+    const folder = folderOf(req);
+    const uid = Number(req.query.uid);
+    const html = await webmail.messageHtml(account, password, folder, uid, (i) => `/api/webmail/${encodeURIComponent(account.id)}/attachment?folder=${encodeURIComponent(folder)}&uid=${uid}&i=${i}`);
+    if (!html) return res.status(404).end();
+    sendEmailHtml(res, html);
+  } catch {
+    res.status(404).end();
+  }
+});
+app.get('/api/webmail/:id/attachment', async (req, res) => {
+  try {
+    const { account, password } = core.mailAccount(req.params.id);
+    const f = await webmail.attachment(account, password, folderOf(req), Number(req.query.uid), Number(req.query.i));
+    const inlineOk = /^image\/(png|jpe?g|gif|webp)$|^application\/pdf$/i.test(f.contentType) && req.query.download !== '1';
+    res.set({
+      'Content-Type': inlineOk ? f.contentType : 'application/octet-stream',
+      'Content-Disposition': `${inlineOk ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.filename)}`,
+      'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, max-age=300',
+    });
+    res.send(f.content);
+  } catch (e) {
+    res.status(e.status || 404).send(e.userFacing ? e.message : 'Not found');
+  }
+});
+app.post('/api/webmail/:id/flags', mailRoute(async (req, res, a, pw) => {
+  const { uids, seen, flagged } = req.body || {};
+  const r = await webmail.setFlags(a, pw, folderOf(req), uids, { seen, flagged });
+  if (seen !== undefined) core.syncStored(a, folderOf(req), r.uidValidity, [].concat(uids), { seen });
+  res.json({ ok: true });
+}));
+app.post('/api/webmail/:id/move', mailRoute(async (req, res, a, pw) => {
+  const { uids, dest } = req.body || {};
+  const r = await webmail.moveMessages(a, pw, folderOf(req), uids, String(dest || ''));
+  core.syncStored(a, folderOf(req), r.uidValidity, [].concat(uids), { movedTo: r.dest });
+  res.json(r);
+}));
+app.post('/api/webmail/:id/delete', mailRoute(async (req, res, a, pw) => {
+  const r = await webmail.deleteMessages(a, pw, folderOf(req), req.body?.uids);
+  core.syncStored(a, folderOf(req), r.uidValidity, [].concat(req.body?.uids || []), { movedTo: r.trash || 'deleted', deleted: true });
+  res.json(r);
+}));
+app.post('/api/webmail/:id/send', mailRoute(async (req, res, a, pw) => res.json(await webmail.sendMessage(a, pw, req.body || {}))));
+// Smart actions on any email in the Mail view: bring it into the smart inbox first.
+app.post('/api/webmail/:id/import', mailRoute(async (req, res, a) => res.json({ key: await core.importFromMailView(a.id, folderOf(req), Number(req.body?.uid)) })));
+app.post('/api/webmail/:id/pickup', mailRoute(async (req, res, a) => {
+  const key = await core.importFromMailView(a.id, folderOf(req), Number(req.body?.uid));
+  res.json({ key, ...(await core.pickUp(key)) });
+}));
+app.post('/api/webmail/:id/interested', mailRoute(async (req, res, a) => {
+  const key = await core.importFromMailView(a.id, folderOf(req), Number(req.body?.uid));
+  res.json({ key, mail: await core.markInterested(key) });
 }));
 app.put('/api/accounts/:id/pickup-folder', wrap(async (req, res) => {
   const a = accountOr404(req.params.id);
