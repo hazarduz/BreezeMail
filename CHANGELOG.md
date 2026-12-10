@@ -3,6 +3,11 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.16.2] - 2026-12-10
+
+- Shift-click emails in Mail to select a whole run of them at once; Ctrl-click (Cmd on a Mac) adds one more
+- Press Delete to delete the selected emails, or Escape to clear the selection
+
 ## [0.16.1] - 2026-12-10
 
 - Emails now open at their full size straight away, instead of in a short box until every image has downloaded

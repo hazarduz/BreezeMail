@@ -1037,6 +1037,24 @@ function bumpUnseen(acct, folder, by) {
   if (f && f.unseen != null) f.unseen = Math.max(0, f.unseen + by);
 }
 // Forget cached lists for a folder (after a change), so they reload.
+// Emails in the order they're shown (pinned first), for shift-click ranges.
+function wmOrder(r) {
+  const l = S.wm.lists[listKeyOf(r)];
+  const pinned = (l?.pinned || []).map((m) => m.uid);
+  return [...pinned, ...(l?.messages || []).map((m) => m.uid).filter((u) => !pinned.includes(u))];
+}
+// mode: 'one' sets one email, 'toggle' flips it, 'range' sets everything from the anchor to it.
+function wmSelect(r, uid, mode, on) {
+  const order = wmOrder(r);
+  const a = order.indexOf(S.wm.anchor);
+  const b = order.indexOf(uid);
+  if (mode === 'range' && a >= 0 && b >= 0) {
+    for (const u of order.slice(Math.min(a, b), Math.max(a, b) + 1)) if (on) S.wm.checked.add(u); else S.wm.checked.delete(u);
+    return; // the anchor stays put, so another shift-click resizes the range
+  }
+  if (mode === 'toggle' ? S.wm.checked.has(uid) : !on) S.wm.checked.delete(uid); else S.wm.checked.add(uid);
+  S.wm.anchor = uid;
+}
 // Other cached views of this folder (other pages, filters) are now out of date.
 function wmDirtyOthers(r) {
   const k = listKeyOf(r);
@@ -1096,7 +1114,7 @@ function wmPage() {
   const row = (m) => {
     const who = r.folder && /sent|drafts/i.test(folder?.specialUse || '') ? (m.to?.[0] ? `To: ${m.to[0].name || m.to[0].address}` : 'To: (nobody)') : (m.from?.name || m.from?.address || 'Unknown');
     return `<div class="wm-row ${m.seen ? '' : 'unread'} ${r.uid === m.uid ? 'selected' : ''} ${S.wm.checked.has(m.uid) ? 'checked' : ''}" data-wm="open" data-uid="${m.uid}" role="button" tabindex="0">
-      <input type="checkbox" class="wm-check" data-wm="check" data-uid="${m.uid}" ${S.wm.checked.has(m.uid) ? 'checked' : ''} aria-label="Select">
+      <input type="checkbox" class="wm-check" data-wm="check" data-uid="${m.uid}" ${S.wm.checked.has(m.uid) ? 'checked' : ''} aria-label="Select" title="Select (Shift-click to select a range)">
       <button class="wm-star ${m.flagged ? 'on' : ''}" data-wm="star" data-uid="${m.uid}" title="${m.flagged ? 'Unstar' : 'Star'}">${icon(m.flagged ? 'star' : 'starOutline', 18)}</button>
       <div class="grow" style="min-width:0">
         <div class="row" style="gap:8px"><span class="wm-from grow ellipsis">${esc(who)}</span>${m.pinned ? `<span class="wm-pin-mark" title="Pinned">${icon('pin', 14)}</span>` : ''}${m.attachments ? icon('clip', 14) : ''}${m.answered ? `<span title="Replied">${icon('reply', 14)}</span>` : ''}<span class="muted tiny">${friendlyDate(m.date)}</span></div>
@@ -1300,11 +1318,13 @@ document.addEventListener('click', async (e) => {
       case 'folders-retry': wmLoadFolders(t.dataset.acct, true); render(); break;
       case 'open': {
         if (e.target.closest('.wm-check,.wm-star')) break;
+        // Shift-click selects everything from the last email you ticked; Ctrl/Cmd-click ticks one more.
+        if (e.shiftKey || e.ctrlKey || e.metaKey) { wmSelect(r, uid, e.shiftKey ? 'range' : 'toggle', true); render(); break; }
         go(wmHash(r.acct, r.folder, uid));
         break;
       }
       case 'check': {
-        if (t.checked) S.wm.checked.add(uid); else S.wm.checked.delete(uid);
+        wmSelect(r, uid, e.shiftKey ? 'range' : 'one', t.checked);
         render();
         break;
       }
@@ -1797,6 +1817,17 @@ document.addEventListener('pointerdown', (e) => {
 document.addEventListener('dblclick', (e) => {
   const bar = e.target.closest?.('[data-splitter]');
   if (bar) setListWidth(bar.parentElement, LIST_W_DEFAULT);
+});
+// Shift-clicking rows shouldn't highlight their text.
+document.addEventListener('mousedown', (e) => {
+  if (e.shiftKey && e.target.closest?.('.wm-row')) e.preventDefault();
+});
+// In Mail: Delete removes the ticked emails, Escape unticks them.
+document.addEventListener('keydown', (e) => {
+  if (route().name !== 'webmail' || $('.modal-backdrop, .modal')) return;
+  if (e.target.closest?.('input:not([type=checkbox]), textarea, select, [contenteditable]')) return;
+  if (e.key === 'Escape' && S.wm.checked.size) { S.wm.checked.clear(); render(); }
+  if (e.key === 'Delete' && S.wm.checked.size) { e.preventDefault(); $('.wm-toolbar [data-wm="delete"]')?.click(); }
 });
 document.addEventListener('keydown', (e) => {
   const bar = e.target.closest?.('[data-splitter]');
