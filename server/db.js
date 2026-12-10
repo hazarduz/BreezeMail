@@ -26,6 +26,12 @@ CREATE TABLE IF NOT EXISTS articles (
   id TEXT PRIMARY KEY, mail_key TEXT NOT NULL REFERENCES mails(key) ON DELETE CASCADE,
   title TEXT, body TEXT, state TEXT, error TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+-- Emails pinned to the top of their folder in Mail (pins live here; IMAP has no such flag).
+CREATE TABLE IF NOT EXISTS pins (
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, folder TEXT NOT NULL,
+  uid_validity TEXT NOT NULL, uid INTEGER NOT NULL, pinned_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (account_id, folder, uid_validity, uid)
+);
 `);
 // Columns added in later versions.
 for (const [table, col, type] of [['articles', 'wp_id', 'INTEGER'], ['articles', 'wp_link', 'TEXT'], ['articles', 'wp_edit_link', 'TEXT'], ['articles', 'wp_status', 'TEXT'], ['articles', 'wp_sent_at', 'TEXT'], ['accounts', 'pickup_folder', 'TEXT'], ['mails', 'moved_to', 'TEXT'], ['mails', 'wp_edit_link', 'TEXT'], ['mails', 'wp_sent_at', 'TEXT'], ['accounts', 'smart', 'INTEGER NOT NULL DEFAULT 1'], ['accounts', 'smtp_host', 'TEXT'], ['accounts', 'smtp_port', 'INTEGER'], ['mails', 'folder', 'TEXT']]) {

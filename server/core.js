@@ -73,6 +73,7 @@ export function saveAccount(input, password) {
 }
 export function deleteAccount(id) {
   webmail.forget(id);
+  db.prepare('DELETE FROM pins WHERE account_id = ?').run(id);
   db.prepare('DELETE FROM accounts WHERE id = ?').run(id);
   changed('accounts');
 }
@@ -282,6 +283,26 @@ export function mailAccount(id) {
   const a = getAccount(id);
   if (!a) throw Object.assign(new Error('That account no longer exists.'), { userFacing: true, status: 404 });
   return { account: a, password: passwordOf(a) };
+}
+
+// ---------- pinned emails (Mail view) ----------
+/** Pins in a folder: [{ uid_validity, uid }], most recently pinned first. */
+export function pinsIn(accountId, folder) {
+  return db.prepare('SELECT uid_validity, uid FROM pins WHERE account_id = ? AND folder = ? ORDER BY pinned_at DESC, rowid DESC').all(accountId, folder);
+}
+export function setPinned(accountId, folder, uidValidity, uids, on) {
+  for (const uid of [].concat(uids).map(Number).filter((u) => u > 0)) {
+    if (on) db.prepare('INSERT OR IGNORE INTO pins (account_id, folder, uid_validity, uid) VALUES (?, ?, ?, ?)').run(accountId, folder, String(uidValidity), uid);
+    else db.prepare('DELETE FROM pins WHERE account_id = ? AND folder = ? AND uid_validity = ? AND uid = ?').run(accountId, folder, String(uidValidity), uid);
+  }
+}
+/** A pinned email that moved keeps its pin in the new folder (when the server says where it went). */
+export function movePins(accountId, folder, uidValidity, uids, moved) {
+  for (const uid of [].concat(uids).map(Number)) {
+    const to = moved?.uidMap?.[uid];
+    if (to && moved.uidValidity) db.prepare('UPDATE OR REPLACE pins SET folder = ?, uid_validity = ?, uid = ? WHERE account_id = ? AND folder = ? AND uid_validity = ? AND uid = ?').run(moved.dest, String(moved.uidValidity), to, accountId, folder, String(uidValidity), uid);
+    else setPinned(accountId, folder, uidValidity, [uid], false);
+  }
 }
 
 // Emails the smart inbox kept a copy of, matched by account, folder and UID.

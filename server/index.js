@@ -236,7 +236,14 @@ app.put('/api/accounts/:id/smart', wrap(async (req, res) => {
 }));
 app.get('/api/webmail/:id/folders', mailRoute(async (req, res, a, pw) => res.json({ folders: await webmail.folders(a, pw) })));
 app.get('/api/webmail/:id/messages', mailRoute(async (req, res, a, pw) => {
-  res.json(await webmail.listMessages(a, pw, folderOf(req), { page: Math.max(0, Number(req.query.page) || 0), pageSize: Math.min(100, Number(req.query.size) || 50), q: String(req.query.q || '').trim(), unread: req.query.unread === '1' }));
+  const folder = folderOf(req);
+  const r = await webmail.listMessages(a, pw, folder, {
+    page: Math.max(0, Number(req.query.page) || 0), pageSize: Math.min(500, Math.max(10, Number(req.query.size) || 50)),
+    q: String(req.query.q || '').trim(), unread: req.query.unread === '1', starred: req.query.starred === '1', pins: core.pinsIn(a.id, folder),
+  });
+  for (const p of core.pinsIn(a.id, folder)) if (p.uid_validity !== r.uidValidity || r.stalePins.includes(Number(p.uid))) core.setPinned(a.id, folder, p.uid_validity, [p.uid], false);
+  delete r.stalePins;
+  res.json(r);
 }));
 app.get('/api/webmail/:id/message', mailRoute(async (req, res, a, pw) => {
   const m = await webmail.readMessage(a, pw, folderOf(req), Number(req.query.uid));
@@ -278,15 +285,23 @@ app.post('/api/webmail/:id/flags', mailRoute(async (req, res, a, pw) => {
   if (seen !== undefined) core.syncStored(a, folderOf(req), r.uidValidity, [].concat(uids), { seen });
   res.json({ ok: true });
 }));
+app.post('/api/webmail/:id/pin', mailRoute(async (req, res, a, pw) => {
+  const { uids, pinned } = req.body || {};
+  const { uidValidity } = await webmail.folderStatus(a, pw, folderOf(req));
+  core.setPinned(a.id, folderOf(req), uidValidity, uids, !!pinned);
+  res.json({ ok: true });
+}));
 app.post('/api/webmail/:id/move', mailRoute(async (req, res, a, pw) => {
   const { uids, dest } = req.body || {};
   const r = await webmail.moveMessages(a, pw, folderOf(req), uids, String(dest || ''));
   core.syncStored(a, folderOf(req), r.uidValidity, [].concat(uids), { movedTo: r.dest });
-  res.json(r);
+  core.movePins(a.id, folderOf(req), r.uidValidity, uids, { dest: r.dest, uidMap: r.uidMap, uidValidity: r.destUidValidity });
+  res.json({ ok: true, dest: r.dest });
 }));
 app.post('/api/webmail/:id/delete', mailRoute(async (req, res, a, pw) => {
   const r = await webmail.deleteMessages(a, pw, folderOf(req), req.body?.uids);
   core.syncStored(a, folderOf(req), r.uidValidity, [].concat(req.body?.uids || []), { movedTo: r.trash || 'deleted', deleted: true });
+  core.setPinned(a.id, folderOf(req), r.uidValidity, [].concat(req.body?.uids || []), false);
   res.json(r);
 }));
 app.post('/api/webmail/:id/send', mailRoute(async (req, res, a, pw) => res.json(await webmail.sendMessage(a, pw, req.body || {}))));

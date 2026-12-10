@@ -3,6 +3,13 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.16.0] - 2026-12-10
+
+- Collapse an account's folders in Mail with the arrow beside its name (remembered between visits)
+- Show 50, 100, 250 or 500 emails a page, so you can select lots at once and clear them out
+- Pin emails to the top of a folder; pins follow an email when you move it
+- New Starred filter, and star or pin several selected emails at once
+
 ## [0.15.0] - 2026-12-10
 
 - New Mail section: a full webmail client for every account, with folders, search, reply, reply all, forward, compose with attachments, star, mark unread, move to folder and delete

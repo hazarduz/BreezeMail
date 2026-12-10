@@ -49,6 +49,13 @@ test('read, flag, reply, forward, move and delete on a real IMAP/SMTP server', {
   const flagged = (await wm.listMessages(press, 'secret', 'INBOX', { q: `${tag} second` })).messages[0];
   assert.deepEqual([flagged.seen, flagged.flagged], [false, true]);
 
+  const starredOnly = await wm.listMessages(press, 'secret', 'INBOX', { starred: true });
+  assert.ok(starredOnly.messages.some((x) => x.uid === two.uid) && starredOnly.messages.every((x) => x.flagged), 'starred filter');
+  const withPins = await wm.listMessages(press, 'secret', 'INBOX', { pageSize: 1, pins: [{ uid_validity: found.uidValidity, uid: two.uid }, { uid_validity: found.uidValidity, uid: 999999 }, { uid_validity: 'old', uid: 1 }] });
+  assert.deepEqual(withPins.pinned.map((x) => [x.uid, x.pinned]), [[two.uid, true]], 'pinned emails come back on page one');
+  assert.deepEqual(withPins.stalePins.sort(), [1, 999999], 'pins to missing emails are reported');
+  assert.equal(withPins.messages.length, 1, 'page size respected');
+
   const reply = await wm.sendMessage(press, 'secret', { to: 'friend@localhost', subject: `Re: ${tag} second`, body: 'Thanks!', reply: { folder: 'INBOX', uid: two.uid } });
   assert.equal(reply.sentFolder, 'Sent');
   await wm.sendMessage(press, 'secret', { to: 'friend@localhost', subject: `Fwd: ${tag} second`, body: 'FYI', forward: { folder: 'INBOX', uid: two.uid } });
@@ -64,7 +71,9 @@ test('read, flag, reply, forward, move and delete on a real IMAP/SMTP server', {
   assert.match(re.text, /> Two/);
 
   const one = (await wm.listMessages(press, 'secret', 'INBOX', { q: `${tag} first` })).messages[0];
-  await wm.moveMessages(press, 'secret', 'INBOX', [one.uid], `Work${tag}`);
+  const moved = await wm.moveMessages(press, 'secret', 'INBOX', [one.uid], `Work${tag}`);
+  const inWork = (await wm.listMessages(press, 'secret', `Work${tag}`)).messages[0];
+  assert.equal(moved.uidMap?.[one.uid], inWork.uid, 'move reports where the email went');
   assert.equal((await wm.listMessages(press, 'secret', `Work${tag}`)).total, 1);
   const del = await wm.deleteMessages(press, 'secret', 'INBOX', [two.uid]);
   assert.deepEqual([del.trash, del.permanent], ['Trash', false]);

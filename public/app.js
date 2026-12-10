@@ -13,6 +13,9 @@ const ICONS = {
   forward: 'M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z',
   star: 'M12 17.3l6.2 3.7-1.6-7 5.4-4.7-7.1-.6L12 2 9.1 8.7 2 9.3l5.4 4.7-1.6 7z',
   starOutline: 'M22 9.2l-7.2-.6L12 2 9.2 8.6 2 9.2l5.5 4.7L5.8 21 12 17.3l6.2 3.7-1.6-7.1zM12 15.4l-3.8 2.3 1-4.3-3.3-2.9 4.4-.4L12 6.1l1.7 4 4.4.4-3.3 2.9 1 4.3z',
+  pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
+  pinOutline: 'M14 4v5c0 1.12.37 2.16 1 3H9c.65-.86 1-1.9 1-3V4h4m3-2H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3V4h1c.55 0 1-.45 1-1s-.45-1-1-1z',
+  chevD: 'M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z',
   chevL: 'M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z',
   chevR: 'M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z',
   send: 'M2 21l21-9L2 3v7l15 2-15 2z',
@@ -943,7 +946,13 @@ function renderSendModal() {
 // ---------------------------------------------------------------- Mail (webmail)
 // Every folder of every account, read live from the mail server. Accounts with
 // smart features on also get Pick up & write and I'm interested here.
-S.wm = { folders: {}, lists: {}, msgs: {}, checked: new Set(), q: '', unread: false, page: 0, open: {} };
+const WM_SIZES = [50, 100, 250, 500];
+const stored = (k, fallback) => { try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; } };
+S.wm = { folders: {}, lists: {}, msgs: {}, checked: new Set(), q: '', unread: false, starred: false, page: 0,
+  collapsed: new Set(stored('bm-wm-collapsed', [])), size: WM_SIZES.includes(stored('bm-wm-size', 50)) ? stored('bm-wm-size', 50) : 50 };
+const saveCollapsed = () => localStorage.setItem('bm-wm-collapsed', JSON.stringify([...S.wm.collapsed]));
+// Pinned emails sit above the rest of page one; every helper below looks at both.
+const wmRows = (l) => [...(l?.pinned || []), ...(l?.messages || [])];
 const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 function wmRoute() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
@@ -954,7 +963,7 @@ function wmRoute() {
 }
 const wmHash = (acct, folder, uid) => `#/webmail/${encodeURIComponent(acct)}/${encodeURIComponent(folder)}${uid ? `/${uid}` : ''}`;
 const wmAccount = (id) => S.state.accounts.find((a) => a.id === id);
-const listKeyOf = (r) => `${r.acct}\u0000${r.folder}\u0000${S.wm.q}\u0000${S.wm.unread ? 1 : 0}\u0000${S.wm.page}`;
+const listKeyOf = (r) => `${r.acct}\u0000${r.folder}\u0000${S.wm.q}\u0000${S.wm.unread ? 1 : 0}${S.wm.starred ? 1 : 0}\u0000${S.wm.size}\u0000${S.wm.page}`;
 const msgKeyOf = (acct, folder, uid) => `${acct}\u0000${folder}\u0000${uid}`;
 const qs = (o) => new URLSearchParams(o).toString();
 const FOLDER_ICONS = { '\\Inbox': 'inbox', '\\Sent': 'send', '\\Drafts': 'edit', '\\Trash': 'trash', '\\Junk': 'info', '\\Archive': 'archive', '\\All': 'archive', '\\Flagged': 'star' };
@@ -974,7 +983,7 @@ function wmLoadList(r, force) {
   const cur = S.wm.lists[k];
   if (cur && !force && (cur.loading || !cur.error)) return cur;
   S.wm.lists[k] = { ...(cur && !cur.error ? cur : { messages: [] }), loading: true, error: '' };
-  api(`/api/webmail/${enc(r.acct)}/messages?${qs({ folder: r.folder, page: S.wm.page, q: S.wm.q, unread: S.wm.unread ? 1 : 0 })}`)
+  api(`/api/webmail/${enc(r.acct)}/messages?${qs({ folder: r.folder, page: S.wm.page, size: S.wm.size, q: S.wm.q, unread: S.wm.unread ? 1 : 0, starred: S.wm.starred ? 1 : 0 })}`)
     .then((res) => { S.wm.lists[k] = { ...res, loading: false, at: Date.now() }; })
     .catch((e) => { S.wm.lists[k] = { messages: cur?.messages || [], loading: false, error: e.message }; })
     .finally(() => safeRender());
@@ -991,7 +1000,7 @@ function wmLoadMsg(acct, folder, uid) {
       let counted = false;
       for (const [lk, l] of Object.entries(S.wm.lists)) {
         if (!lk.startsWith(`${acct}\u0000${folder}\u0000`)) continue;
-        for (const x of l.messages || []) if (x.uid === uid && !x.seen) { x.seen = true; if (!counted) { bumpUnseen(acct, folder, -1); counted = true; } }
+        for (const x of wmRows(l)) if (x.uid === uid && !x.seen) { x.seen = true; if (!counted) { bumpUnseen(acct, folder, -1); counted = true; } }
       }
     })
     .catch((e) => { S.wm.msgs[k] = { error: e.message }; })
@@ -1003,6 +1012,11 @@ function bumpUnseen(acct, folder, by) {
   if (f && f.unseen != null) f.unseen = Math.max(0, f.unseen + by);
 }
 // Forget cached lists for a folder (after a change), so they reload.
+// Other cached views of this folder (other pages, filters) are now out of date.
+function wmDirtyOthers(r) {
+  const k = listKeyOf(r);
+  for (const key of Object.keys(S.wm.lists)) if (key !== k && key.startsWith(`${r.acct}\u0000${r.folder}\u0000`)) delete S.wm.lists[key];
+}
 function wmDirty(acct, folder) {
   for (const k of Object.keys(S.wm.lists)) if (k.startsWith(`${acct}\u0000${folder ?? ''}`)) delete S.wm.lists[k];
 }
@@ -1025,15 +1039,19 @@ function wmPage() {
   if (!accounts.length) return `<div class="page">${emptyState('mail', 'No email accounts yet', 'Add an account (Gmail included) to read, send and organise your email here.', '<button class="btn btn-primary" data-go="#/accounts">Add an account</button>')}</div>`;
   const r = wmRoute();
   if (location.hash.split('/').length < 3) { history.replaceState(null, '', wmHash(r.acct, r.folder)); }
-  for (const a of accounts) if (a.id === r.acct || S.wm.open[a.id]) wmLoadFolders(a.id);
+  for (const a of accounts) if (a.id === r.acct || !S.wm.collapsed.has(a.id)) wmLoadFolders(a.id);
   const acct = wmAccount(r.acct);
 
   const folderPane = `<aside class="wm-folders" data-scroll="wmf">
     <button class="btn btn-primary wm-compose-btn" data-wm="compose">${icon('edit', 18)} Compose</button>
     ${accounts.map((a) => {
-      const open = a.id === r.acct || S.wm.open[a.id];
-      return `<div class="wm-account">
-        <button class="wm-account-head" data-wm="acct-toggle" data-acct="${esc(a.id)}">${avatar(a.displayName || a.email, a.email)}<span class="grow ellipsis"><b>${esc(a.displayName || a.email)}</b>${a.displayName ? `<span class="muted tiny ellipsis" style="display:block">${esc(a.email)}</span>` : ''}</span>${a.smart ? `<span class="wm-smart" title="Smart features on">${icon('spark', 14)}</span>` : ''}</button>
+      const open = !S.wm.collapsed.has(a.id);
+      const unseen = Array.isArray(S.wm.folders[a.id]) ? S.wm.folders[a.id].find((f) => f.specialUse === '\\Inbox' || f.path === 'INBOX')?.unseen : 0;
+      return `<div class="wm-account ${open ? 'open' : ''} ${a.id === r.acct ? 'current' : ''}">
+        <div class="wm-account-head">
+          <button class="wm-account-main" data-wm="acct" data-acct="${esc(a.id)}" title="${esc(a.email)}">${avatar(a.displayName || a.email, a.email)}<span class="grow ellipsis"><b>${esc(a.displayName || a.email)}</b>${a.displayName ? `<span class="muted tiny ellipsis" style="display:block">${esc(a.email)}</span>` : ''}</span>${!open && unseen ? `<span class="wm-count">${unseen}</span>` : ''}${a.smart ? `<span class="wm-smart" title="Smart features on">${icon('spark', 14)}</span>` : ''}</button>
+          <button class="wm-collapse" data-wm="acct-collapse" data-acct="${esc(a.id)}" aria-expanded="${open}" title="${open ? 'Collapse' : 'Expand'} ${esc(a.email)}">${icon('chevD', 20)}</button>
+        </div>
         ${open ? `<div class="wm-folder-list">${wmFolderTree(a.id, r)}</div>` : ''}
       </div>`;
     }).join('')}
@@ -1048,17 +1066,23 @@ function wmPage() {
     const opts = afs.length ? afs : [{ path: a.id === r.acct ? r.folder : 'INBOX', name: 'Inbox', specialUse: '\\Inbox' }];
     return `<optgroup label="${esc(a.displayName || a.email)}">${opts.map((f) => `<option value="${esc(`${enc(a.id)}|${enc(f.path)}`)}" ${a.id === r.acct && f.path === r.folder ? 'selected' : ''}>${esc(f.specialUse ? folderLabel(f) : f.path.split(f.delimiter || '/').join(' / '))}${f.unseen ? ` (${f.unseen})` : ''}</option>`).join('')}</optgroup>`;
   }).join('')}</select>`;
-  const pages = Math.max(1, Math.ceil((list.total || 0) / (list.pageSize || 50)));
-  const rows = (list.messages || []).map((m) => {
+  const pages = Math.max(1, Math.ceil((list.total || 0) / (list.pageSize || S.wm.size)));
+  const pinnedUids = new Set((list.pinned || []).map((m) => m.uid));
+  const row = (m) => {
     const who = r.folder && /sent|drafts/i.test(folder?.specialUse || '') ? (m.to?.[0] ? `To: ${m.to[0].name || m.to[0].address}` : 'To: (nobody)') : (m.from?.name || m.from?.address || 'Unknown');
     return `<div class="wm-row ${m.seen ? '' : 'unread'} ${r.uid === m.uid ? 'selected' : ''} ${S.wm.checked.has(m.uid) ? 'checked' : ''}" data-wm="open" data-uid="${m.uid}" role="button" tabindex="0">
       <input type="checkbox" class="wm-check" data-wm="check" data-uid="${m.uid}" ${S.wm.checked.has(m.uid) ? 'checked' : ''} aria-label="Select">
       <button class="wm-star ${m.flagged ? 'on' : ''}" data-wm="star" data-uid="${m.uid}" title="${m.flagged ? 'Unstar' : 'Star'}">${icon(m.flagged ? 'star' : 'starOutline', 18)}</button>
       <div class="grow" style="min-width:0">
-        <div class="row" style="gap:8px"><span class="wm-from grow ellipsis">${esc(who)}</span>${m.attachments ? icon('clip', 14) : ''}${m.answered ? `<span title="Replied">${icon('reply', 14)}</span>` : ''}<span class="muted tiny">${friendlyDate(m.date)}</span></div>
+        <div class="row" style="gap:8px"><span class="wm-from grow ellipsis">${esc(who)}</span>${m.pinned ? `<span class="wm-pin-mark" title="Pinned">${icon('pin', 14)}</span>` : ''}${m.attachments ? icon('clip', 14) : ''}${m.answered ? `<span title="Replied">${icon('reply', 14)}</span>` : ''}<span class="muted tiny">${friendlyDate(m.date)}</span></div>
         <div class="wm-subject ellipsis">${esc(m.subject)}</div>
       </div></div>`;
-  }).join('');
+  };
+  const rest = (list.messages || []).filter((m) => !pinnedUids.has(m.uid)).map(row).join('');
+  const rows = pinnedUids.size
+    ? `<div class="wm-group">${icon('pin', 14)} Pinned</div>${list.pinned.map(row).join('')}${rest ? `<div class="wm-group">Everything else</div>${rest}` : ''}`
+    : rest;
+  const shown = wmRows(list).length;
 
   const listPane = `<div class="list-pane wm-list" data-scroll="wml">
     <div class="list-head">
@@ -1071,19 +1095,22 @@ function wmPage() {
       ${mobileFolder}
       <form class="search" data-wm-form="search">${icon('search', 18)}<input id="wm-q" class="input" name="q" placeholder="${acct?.isGmail ? 'Search mail (Gmail search works)' : 'Search mail'}" value="${esc(S.wm.q)}" enterkeyhint="search"></form>
       <div class="row wm-toolbar">
-        <input type="checkbox" class="wm-check" data-wm="check-all" ${checked.length && checked.length === (list.messages || []).length ? 'checked' : ''} aria-label="Select all">
+        <input type="checkbox" class="wm-check" data-wm="check-all" ${checked.length && checked.length === shown ? 'checked' : ''} aria-label="Select all on this page">
         ${checked.length ? `<span class="small"><b>${checked.length}</b> selected</span>
           <button class="icon-btn" data-wm="bulk-read" title="Mark as read">${icon('read', 19)}</button>
           <button class="icon-btn" data-wm="bulk-unread" title="Mark as unread">${icon('mail', 19)}</button>
+          <button class="icon-btn" data-wm="bulk-star" title="Star">${icon('starOutline', 19)}</button>
+          <button class="icon-btn" data-wm="bulk-pin" title="Pin to the top">${icon('pinOutline', 19)}</button>
           <button class="icon-btn" data-wm="move" title="Move to…">${icon('folder', 19)}</button>
           <button class="icon-btn" data-wm="delete" title="Delete">${icon('trash', 19)}</button>`
-        : `<button class="chip ${S.wm.unread ? 'active' : ''}" data-wm="unread">Unread only</button>${S.wm.q ? `<button class="chip active" data-wm="clear-search">“${esc(S.wm.q)}” ✕</button>` : ''}`}
+        : `<button class="chip ${S.wm.unread ? 'active' : ''}" data-wm="unread">Unread</button><button class="chip ${S.wm.starred ? 'active' : ''}" data-wm="starred">${icon('star', 15)} Starred</button>${S.wm.q ? `<button class="chip active" data-wm="clear-search">“${esc(S.wm.q)}” ✕</button>` : ''}`}
         <span class="grow"></span>
-        ${pages > 1 ? `<span class="muted tiny">${S.wm.page + 1} / ${pages}</span><button class="icon-btn" data-wm="page" data-dir="-1" ${S.wm.page ? '' : 'disabled'} title="Newer">${icon('chevL', 18)}</button><button class="icon-btn" data-wm="page" data-dir="1" ${S.wm.page + 1 < pages ? '' : 'disabled'} title="Older">${icon('chevR', 18)}</button>` : ''}
+        ${checked.length ? '' : `<select class="wm-size" data-wm-change="size" aria-label="Emails per page" title="Emails per page">${WM_SIZES.map((n) => `<option value="${n}" ${n === S.wm.size ? 'selected' : ''}>${n} per page</option>`).join('')}</select>`}
+        ${pages > 1 ? `<span class="wm-pager"><span class="muted tiny">${S.wm.page + 1} / ${pages}</span><button class="icon-btn" data-wm="page" data-dir="-1" ${S.wm.page ? '' : 'disabled'} title="Newer">${icon('chevL', 18)}</button><button class="icon-btn" data-wm="page" data-dir="1" ${S.wm.page + 1 < pages ? '' : 'disabled'} title="Older">${icon('chevR', 18)}</button></span>` : ''}
       </div>
     </div>
     ${list.error ? `<div class="small wm-folder-error" style="margin:12px">${esc(list.error)} <button class="btn btn-text" data-wm="refresh">Try again</button></div>` : ''}
-    ${rows ? `<div class="wm-rows">${rows}</div>` : list.loading ? '<div class="progress" style="margin:16px"><div></div></div>' : list.error ? '' : emptyState('inbox', S.wm.q ? 'No matches' : 'Nothing here', S.wm.q ? 'Try different words.' : 'This folder is empty.')}
+    ${rows ? `<div class="wm-rows">${rows}</div>` : list.loading ? '<div class="progress" style="margin:16px"><div></div></div>' : list.error ? '' : emptyState('inbox', S.wm.q ? 'No matches' : 'Nothing here', S.wm.q ? 'Try different words.' : S.wm.starred ? 'No starred emails in this folder.' : S.wm.unread ? 'No unread emails in this folder.' : 'This folder is empty.')}
   </div>`;
 
   const reader = r.uid ? wmReader(r) : emptyState('mail', 'Pick an email', 'Select an email to read it.');
@@ -1111,6 +1138,7 @@ function wmReader(r) {
       <button class="btn btn-ghost" data-wm="forward">${icon('forward', 18)} Forward</button>
       <span class="wm-icons">
       <button class="icon-btn" data-wm="star" data-uid="${m.uid}" title="${m.flagged ? 'Unstar' : 'Star'}">${m.flagged ? `<span class="on">${icon('star')}</span>` : icon('starOutline')}</button>
+      ${(() => { const p = wmRows(S.wm.lists[listKeyOf(r)]).find((x) => x.uid === m.uid)?.pinned; return `<button class="icon-btn" data-wm="pin" data-uid="${m.uid}" title="${p ? 'Unpin' : 'Pin to the top of the folder'}">${p ? `<span class="on-pin">${icon('pin')}</span>` : icon('pinOutline')}</button>`; })()}
       <button class="icon-btn" data-wm="mark-unread" title="Mark as unread">${icon('mail')}</button>
       <button class="icon-btn" data-wm="move" title="Move to…">${icon('folder')}</button>
       <button class="icon-btn" data-wm="delete" title="Delete">${icon('trash')}</button></span>
@@ -1204,6 +1232,7 @@ function wmRemoved(r, uids) {
     const idx = l.messages.findIndex((x) => x.uid === r.uid);
     for (const u of uids) { const x = l.messages.find((y) => y.uid === u); if (x && !x.seen) bumpUnseen(r.acct, r.folder, -1); }
     l.messages = l.messages.filter((x) => !uids.includes(x.uid));
+    if (l.pinned) l.pinned = l.pinned.filter((x) => !uids.includes(x.uid));
     l.total = Math.max(0, (l.total || 0) - uids.length);
     if (r.uid && uids.includes(r.uid)) next = l.messages[Math.min(Math.max(idx, 0), l.messages.length - 1)]?.uid || null;
   }
@@ -1227,11 +1256,19 @@ document.addEventListener('click', async (e) => {
   try {
     switch (act) {
       case 'folder': S.wm.page = 0; S.wm.checked.clear(); go(wmHash(t.dataset.acct, t.dataset.folder)); break;
-      case 'acct-toggle': {
+      case 'acct': {
+        // Clicking an account opens its inbox (and its folders, if they were collapsed).
         const id = t.dataset.acct;
-        if (id === r.acct) { S.wm.open[id] = !S.wm.open[id]; if (!S.wm.open[id]) { render(); break; } }
-        S.wm.open[id] = true;
-        if (id !== r.acct) { S.wm.page = 0; S.wm.checked.clear(); go(wmHash(id, 'INBOX')); } else render();
+        if (S.wm.collapsed.delete(id)) saveCollapsed();
+        S.wm.page = 0; S.wm.checked.clear();
+        go(wmHash(id, 'INBOX'));
+        break;
+      }
+      case 'acct-collapse': {
+        const id = t.dataset.acct;
+        if (!S.wm.collapsed.delete(id)) S.wm.collapsed.add(id);
+        saveCollapsed();
+        render();
         break;
       }
       case 'folders-retry': wmLoadFolders(t.dataset.acct, true); render(); break;
@@ -1247,23 +1284,62 @@ document.addEventListener('click', async (e) => {
       }
       case 'check-all': {
         const l = S.wm.lists[listKeyOf(r)];
-        if (t.checked) for (const m of l?.messages || []) S.wm.checked.add(m.uid); else S.wm.checked.clear();
+        if (t.checked) for (const m of wmRows(l)) S.wm.checked.add(m.uid); else S.wm.checked.clear();
         render();
         break;
       }
       case 'refresh': wmLoadList(r, true); wmLoadFolders(r.acct, true); render(); break;
       case 'unread': S.wm.unread = !S.wm.unread; S.wm.page = 0; render(); break;
+      case 'starred': S.wm.starred = !S.wm.starred; S.wm.page = 0; render(); break;
       case 'clear-search': S.wm.q = ''; S.wm.page = 0; render(); break;
       case 'page': S.wm.page = Math.max(0, S.wm.page + Number(t.dataset.dir)); S.wm.checked.clear(); render(); $('[data-scroll="wml"]')?.scrollTo(0, 0); break;
       case 'star': {
         const l = S.wm.lists[listKeyOf(r)];
-        const row = l?.messages?.find((x) => x.uid === uid);
+        const rows = wmRows(l).filter((x) => x.uid === uid);
         const msg = S.wm.msgs[msgKeyOf(r.acct, r.folder, uid)];
-        const flagged = !(row?.flagged ?? msg?.flagged);
-        if (row) row.flagged = flagged;
+        const flagged = !(rows[0]?.flagged ?? msg?.flagged);
+        for (const x of rows) x.flagged = flagged;
         if (msg && !msg.loading) msg.flagged = flagged;
         render();
-        await api(`/api/webmail/${enc(r.acct)}/flags`, { method: 'POST', body: { folder: r.folder, uids: [uid], flagged } });
+        try {
+          await api(`/api/webmail/${enc(r.acct)}/flags`, { method: 'POST', body: { folder: r.folder, uids: [uid], flagged } });
+        } catch (err) {
+          for (const x of rows) x.flagged = !flagged;
+          if (msg && !msg.loading) msg.flagged = !flagged;
+          render();
+          throw err;
+        }
+        wmDirtyOthers(r);
+        break;
+      }
+      case 'bulk-star': {
+        const uids = selected();
+        // Star them all, unless they're all starred already: then unstar.
+        const l = S.wm.lists[listKeyOf(r)];
+        const rows = wmRows(l).filter((x) => uids.includes(x.uid));
+        const flagged = !rows.every((x) => x.flagged);
+        await api(`/api/webmail/${enc(r.acct)}/flags`, { method: 'POST', body: { folder: r.folder, uids, flagged } });
+        for (const x of rows) x.flagged = flagged;
+        for (const u of uids) delete S.wm.msgs[msgKeyOf(r.acct, r.folder, u)];
+        S.wm.checked.clear();
+        wmDirtyOthers(r);
+        toast(`${flagged ? 'Starred' : 'Unstarred'} ${uids.length === 1 ? 'it' : `${uids.length} emails`}.`);
+        render();
+        break;
+      }
+      case 'pin':
+      case 'bulk-pin': {
+        const uids = act === 'pin' ? [uid] : selected();
+        const l = S.wm.lists[listKeyOf(r)];
+        const pinned = !uids.every((u) => (l?.pinned || []).some((x) => x.uid === u));
+        await api(`/api/webmail/${enc(r.acct)}/pin`, { method: 'POST', body: { folder: r.folder, uids, pinned } });
+        S.wm.checked.clear();
+        toast(pinned ? `Pinned ${uids.length === 1 ? 'to the top of the folder' : `${uids.length} emails to the top`}.` : `Unpinned ${uids.length === 1 ? '' : `${uids.length} emails`}.`.replace(' .', '.'));
+        // Reload this folder's first page, keeping the page on screen until it arrives.
+        if (S.wm.page !== 0 && pinned) S.wm.page = 0;
+        wmDirtyOthers(r);
+        wmLoadList({ ...r }, true);
+        render();
         break;
       }
       case 'bulk-read':
@@ -1273,7 +1349,8 @@ document.addEventListener('click', async (e) => {
         const seen = act === 'bulk-read';
         await api(`/api/webmail/${enc(r.acct)}/flags`, { method: 'POST', body: { folder: r.folder, uids, seen } });
         const l = S.wm.lists[listKeyOf(r)];
-        for (const x of l?.messages || []) if (uids.includes(x.uid) && x.seen !== seen) { x.seen = seen; bumpUnseen(r.acct, r.folder, seen ? -1 : 1); }
+        const counted = new Set();
+        for (const x of wmRows(l)) if (uids.includes(x.uid) && x.seen !== seen) { x.seen = seen; if (!counted.has(x.uid)) { counted.add(x.uid); bumpUnseen(r.acct, r.folder, seen ? -1 : 1); } }
         for (const u of uids) delete S.wm.msgs[msgKeyOf(r.acct, r.folder, u)];
         S.wm.checked.clear();
         if (act === 'mark-unread') { toast('Marked as unread.'); go(wmHash(r.acct, r.folder)); } else render();
@@ -1352,6 +1429,14 @@ document.addEventListener('click', async (e) => {
 
 document.addEventListener('change', async (e) => {
   const t = e.target;
+  if (t.dataset.wmChange === 'size') {
+    S.wm.size = Number(t.value) || 50;
+    localStorage.setItem('bm-wm-size', JSON.stringify(S.wm.size));
+    S.wm.page = 0;
+    S.wm.checked.clear();
+    render();
+    $('[data-scroll="wml"]')?.scrollTo(0, 0);
+  }
   if (t.dataset.wmChange === 'folder') {
     const [acct, folder] = t.value.split('|').map(dec);
     S.wm.page = 0;

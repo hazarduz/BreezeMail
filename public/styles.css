@@ -286,9 +286,24 @@ label.folder-row { cursor: pointer; }
 .wm-folders { overflow-y: auto; border-right: 1px solid var(--border); padding: 18px 10px 30px; display: flex; flex-direction: column; gap: 6px; }
 .wm-compose-btn { justify-content: center; margin: 0 4px 10px; }
 .wm-account { display: flex; flex-direction: column; }
-.wm-account-head { display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: var(--radius-sm); cursor: pointer; min-width: 0; }
+.wm-account-head { display: flex; align-items: center; gap: 2px; border-radius: var(--radius-sm); min-width: 0; }
 .wm-account-head:hover { background: var(--surface-2); }
-.wm-account-head .avatar { width: 30px; height: 30px; font-size: 13px; flex: none; }
+.wm-account-main { display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: var(--radius-sm); cursor: pointer; min-width: 0; flex: 1; }
+.wm-account-main .avatar { width: 30px; height: 30px; font-size: 13px; flex: none; }
+.wm-collapse { flex: none; width: 30px; height: 30px; margin-right: 4px; display: inline-grid; place-items: center; border: 0; background: none; color: var(--muted); border-radius: 50%; cursor: pointer; transition: background .15s, color .15s; }
+.wm-collapse:hover { background: var(--surface); color: var(--text); }
+.wm-collapse:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.wm-collapse svg { transition: transform .2s ease; transform: rotate(-90deg); }
+.wm-account.open .wm-collapse svg { transform: rotate(0deg); }
+.wm-account-main .wm-count { margin-left: 2px; }
+@media (prefers-reduced-motion: reduce) { .wm-collapse svg { transition: none; } }
+.wm-group { display: flex; align-items: center; gap: 6px; padding: 12px 10px 6px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.wm-group svg { color: var(--brand); }
+.wm-pin-mark { display: inline-flex; }
+.wm-pin-mark svg, .on-pin svg { color: var(--brand) !important; }
+.wm-pager { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; white-space: nowrap; }
+.wm-size { border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 10px; cursor: pointer; }
+.wm-toolbar .chip svg { vertical-align: -2px; color: #f5b301; }
 .wm-smart { color: var(--brand); display: inline-flex; }
 .wm-folder-list { display: flex; flex-direction: column; gap: 1px; padding: 2px 0 8px; }
 .wm-folder { display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px calc(12px + var(--depth, 0) * 14px); border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; border-radius: 10px; cursor: pointer; min-width: 0; width: 100%; }

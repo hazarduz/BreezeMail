@@ -132,29 +132,34 @@ function summary(m) {
 
 /**
  * One page of a folder, newest first. With `q`, searches (Gmail's own search syntax
- * works on Gmail). Returns { messages, total, page, pageSize, uidValidity }.
+ * works on Gmail); `unread` and `starred` narrow it down. `pins` ([{ uid_validity, uid }])
+ * are fetched on the first page as `pinned`; pins whose email has gone come back in `stalePins`.
+ * Returns { messages, pinned, stalePins, total, page, pageSize, uidValidity }.
  */
-export async function listMessages(account, password, folder, { page = 0, pageSize = 50, q = '', unread = false } = {}) {
+export async function listMessages(account, password, folder, { page = 0, pageSize = 50, q = '', unread = false, starred = false, pins = [] } = {}) {
   return withClient(account, password, (c) => inFolder(c, folder, async (uidValidity, box) => {
     const fields = { uid: true, flags: true, envelope: true, internalDate: true, size: true, bodyStructure: true };
     const out = [];
+    const pinned = [];
+    const stalePins = [];
+    const only = { ...(unread ? { seen: false } : {}), ...(starred ? { flagged: true } : {}) };
     let total = box.exists || 0;
-    if (q || unread) {
+    if (q || unread || starred) {
       let uids;
       if (q && c.capabilities.has('X-GM-EXT-1')) {
-        uids = (await c.search({ gmraw: q, ...(unread ? { seen: false } : {}) }, { uid: true })) || [];
+        uids = (await c.search({ gmraw: q, ...only }, { uid: true })) || [];
       } else if (q) {
         // Every word must appear somewhere (subject, sender, recipients or text).
         const words = q.split(/\s+/).filter(Boolean).slice(0, 6);
         let hit = null;
         for (const w of words) {
-          const found = new Set((await c.search({ or: [{ subject: w }, { from: w }, { to: w }, { body: w }], ...(unread ? { seen: false } : {}) }, { uid: true })) || []);
+          const found = new Set((await c.search({ or: [{ subject: w }, { from: w }, { to: w }, { body: w }], ...only }, { uid: true })) || []);
           hit = hit ? new Set([...hit].filter((u) => found.has(u))) : found;
           if (!hit.size) break;
         }
         uids = [...(hit || [])];
       } else {
-        uids = (await c.search({ seen: false }, { uid: true })) || [];
+        uids = (await c.search(only, { uid: true })) || [];
       }
       uids.sort((a, b) => b - a);
       total = uids.length;
@@ -168,7 +173,15 @@ export async function listMessages(account, password, folder, { page = 0, pageSi
       }
     }
     out.sort((a, b) => b.uid - a.uid);
-    return { messages: out, total, page, pageSize, uidValidity };
+    const want = page === 0 && !q && !unread && !starred ? pins.filter((p) => p.uid_validity === uidValidity).map((p) => Number(p.uid)) : [];
+    if (want.length) {
+      const got = new Map();
+      for await (const m of c.fetch(want, fields, { uid: true })) got.set(m.uid, summary(m));
+      for (const u of want) if (got.has(u)) pinned.push({ ...got.get(u), pinned: true }); else stalePins.push(u);
+    }
+    // A pin from before the folder was rebuilt (new UIDVALIDITY) points at nothing.
+    for (const p of pins) if (p.uid_validity !== uidValidity) stalePins.push(Number(p.uid));
+    return { messages: out, pinned, stalePins, total, page, pageSize, uidValidity };
   }));
 }
 
@@ -267,6 +280,11 @@ export async function setFlags(account, password, folder, uids, { seen, flagged 
   }));
 }
 
+/** The folder's UIDVALIDITY (pins are stored against it). */
+export async function folderStatus(account, password, folder) {
+  return withClient(account, password, (c) => inFolder(c, folder, async (uidValidity, box) => ({ uidValidity, exists: box.exists || 0 })));
+}
+
 /** Moves messages to another folder. */
 export async function moveMessages(account, password, folder, uids, dest) {
   const list = uidList(uids);
@@ -276,7 +294,9 @@ export async function moveMessages(account, password, folder, uids, dest) {
     const r = await c.messageMove(list.join(','), dest, { uid: true });
     if (!r) throw Object.assign(new Error(`Your mail server couldn't move that to ${dest}.`), { userFacing: true });
     dropCached(account, folder, list);
-    return { ok: true, uidValidity, dest };
+    // Where each email landed, when the server says (UIDPLUS), so pins can follow them.
+    const uidMap = r.uidMap instanceof Map ? Object.fromEntries(r.uidMap) : null;
+    return { ok: true, uidValidity, dest, uidMap, destUidValidity: r.uidValidity != null ? String(r.uidValidity) : null };
   }));
 }
 
