@@ -3,6 +3,11 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.16.1] - 2026-12-10
+
+- Emails now open at their full size straight away, instead of in a short box until every image has downloaded
+- An open email no longer jumps back to a short box when the list refreshes
+
 ## [0.16.0] - 2026-12-10
 
 - Collapse an account's folders in Mail with the arrow beside its name (remembered between visits)

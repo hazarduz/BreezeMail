@@ -279,6 +279,7 @@ function render() {
     <nav class="bottom-nav">${nav()}</nav>
   </div>`;
 
+  watchFrames();
   document.querySelectorAll('[data-scroll]').forEach((el) => { if (scrolls[el.dataset.scroll] != null) el.scrollTop = scrolls[el.dataset.scroll]; });
   if (focusId) {
     const el = document.getElementById(focusId);
@@ -474,32 +475,56 @@ function emailBody(m) {
   const plain = !m.hasHtml || S.ui.plainText;
   const toggle = m.hasHtml ? `<div class="segmented body-toggle">${[['', 'Formatted'], ['1', 'Plain text']].map(([v, l]) => `<button class="${(v === '1') === !!S.ui.plainText ? 'active' : ''}" data-action="body-view" data-plain="${v}">${l}</button>`).join('')}</div>` : '';
   if (plain) return `${toggle}<div class="card pad"><div class="body-text">${esc(m.bodyText)}</div></div>`;
-  return `${toggle}<div class="email-frame-wrap"><iframe class="email-frame" title="Email" src="/api/mails/${enc(m.key)}/view" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" loading="lazy"></iframe></div>`;
+  return `${toggle}<div class="email-frame-wrap"><iframe class="email-frame" title="Email" src="/api/mails/${enc(m.key)}/view"${frameStyle(`/api/mails/${enc(m.key)}/view`)} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" loading="lazy"></iframe></div>`;
 }
-// Size each email frame to its content, and keep it sized as images load.
-document.addEventListener('load', (e) => {
-  const f = e.target;
-  if (!f.classList?.contains('email-frame')) return;
+// Size each email frame to its content, and keep it sized as images load. The
+// frame's own load event waits for every image, which can take a while for press
+// emails with big header art, so start as soon as the email's text is there.
+const frameHeights = new Map(); // src → last measured height, so a redraw doesn't jump back to 400px
+const frameStyle = (src) => (frameHeights.has(src) ? ` style="height:${frameHeights.get(src)}px"` : '');
+function fitFrame(f) {
   let doc;
-  try { doc = f.contentDocument; } catch { return; }
-  if (!doc?.documentElement) return;
+  try { doc = f.contentDocument; } catch { return true; }
+  if (!doc?.body || doc.readyState === 'loading' || doc.location.href === 'about:blank') return false;
+  if (f._fit === doc) return true;
+  f._fit = doc;
+  const src = f.getAttribute('src');
+  let settled = doc.readyState === 'complete';
   // Measure the content, not the page (a page is never shorter than its frame).
   const fit = () => {
     const b = doc.body;
-    if (!b) return;
+    if (!b || !f.isConnected) return;
     // Where the content actually ends (in "quirks mode", used by emails without a
     // doctype, the body always fills the frame, so its own height is no help).
     const range = doc.createRange();
     range.selectNodeContents(b);
     const cs = doc.defaultView.getComputedStyle(b);
     const bottom = range.getBoundingClientRect().bottom + doc.defaultView.scrollY;
-    const h = Math.ceil(bottom + parseFloat(cs.paddingBottom || 0) + parseFloat(cs.marginBottom || 0));
-    f.style.height = `${Math.max(80, h)}px`;
+    let h = Math.max(80, Math.ceil(bottom + parseFloat(cs.paddingBottom || 0) + parseFloat(cs.marginBottom || 0)));
+    // Until its images are in, don't shrink below the height this email had last time.
+    if (!settled) h = Math.max(h, frameHeights.get(src) || 0);
+    f.style.height = `${h}px`;
+    frameHeights.set(src, h);
   };
   fit();
-  new ResizeObserver(fit).observe(doc.body || doc.documentElement);
-  for (const img of doc.images) if (!img.complete) img.addEventListener('load', fit, { once: true });
-}, true);
+  const ro = new ResizeObserver(fit);
+  ro.observe(doc.documentElement);
+  ro.observe(doc.body);
+  for (const img of doc.images) { ro.observe(img); if (!img.complete) img.addEventListener('load', fit, { once: true }); }
+  doc.defaultView.addEventListener('load', () => { settled = true; fit(); }, { once: true });
+  return true;
+}
+// Check new frames every few frames until their document is ready.
+function watchFrames() {
+  for (const f of document.querySelectorAll('iframe.email-frame')) {
+    if (f._watching) continue;
+    f._watching = true;
+    const started = Date.now();
+    const tick = () => { if (f.isConnected && !fitFrame(f) && Date.now() - started < 15000) setTimeout(tick, 40); };
+    tick();
+  }
+}
+document.addEventListener('load', (e) => { if (e.target.classList?.contains('email-frame')) { e.target._fit = null; fitFrame(e.target); } }, true);
 
 // ---------- articles
 function articlesPage() {
@@ -1165,7 +1190,8 @@ function wmBody(r, m) {
   const plain = !m.hasHtml || S.ui.plainText;
   const toggle = m.hasHtml ? `<div class="segmented body-toggle">${[['', 'Formatted'], ['1', 'Plain text']].map(([v, l]) => `<button class="${(v === '1') === !!S.ui.plainText ? 'active' : ''}" data-action="body-view" data-plain="${v}">${l}</button>`).join('')}</div>` : '';
   if (plain) return `${toggle}<div class="card pad"><div class="body-text">${esc(m.text || '')}</div></div>`;
-  return `${toggle}<div class="email-frame-wrap"><iframe class="email-frame" title="Email" src="/api/webmail/${enc(r.acct)}/view?${qs({ folder: r.folder, uid: r.uid })}" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe></div>`;
+  const src = `/api/webmail/${enc(r.acct)}/view?${qs({ folder: r.folder, uid: r.uid })}`;
+  return `${toggle}<div class="email-frame-wrap"><iframe class="email-frame" title="Email" src="${esc(src)}"${frameStyle(src)} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe></div>`;
 }
 
 // ---------- compose
