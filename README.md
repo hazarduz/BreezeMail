@@ -62,6 +62,8 @@ Your data (database, encrypted secrets, downloads) lives in the Docker volume `b
 
    A good free setup: **Gemini as main, Groq as backup.** Free allowances change from time to time; each key is checked when you save it.
 
+   **Speed.** Pick up starts the draft straight away, and the press kit downloads at the same time, so a big kit no longer holds up the writing. Groq and Cerebras are the fastest writers. With Claude, choose a **Writing speed**: **Quick** (the default), **Careful** (thinks for longer before writing, so it's slower), or **Fast mode** (writes up to 2.5× faster, and each draft costs twice as much).
+
    Then fill in **Your name**, **Site** and **Your site feed** (usually your site address followed by `/feed/`, e.g. `https://www.yourwpsite.com/feed/`) and press **Fetch my posts**. BreezeMail reads your recent posts so the AI can copy your voice. You can add your own style notes too.
 3. **Settings → Updates.** Nothing to do: the repository is public, so update checks need no token. (If you ever make it private again, add a GitHub token with *Contents: read-only* access to it here.)
 
@@ -100,7 +102,7 @@ Add the `ollama` service shown (commented out) at the bottom of `docker-compose.
 - `gemma3:4b`: about 3 GB, a little better.
 - `qwen3:8b`: about 5 GB, writes noticeably better; needs 8 GB+ RAM.
 
-Without a graphics card a draft can take a few minutes, and small models write less naturally than the cloud ones, so Ollama works best as the **backup writer**. If Ollama runs somewhere else, put its address (e.g. `http://192.168.1.20:11434/v1`) in the Server URL box.
+BreezeMail sends Ollama a shorter set of your posts as samples, because a model on your own server reads the prompt slowly before it writes. Even so, without a graphics card a draft can take a few minutes, and small models write less naturally than the cloud ones, so Ollama works best as the **backup writer**. If Ollama runs somewhere else, put its address (e.g. `http://192.168.1.20:11434/v1`) in the Server URL box.
 
 ### Install as an app
 

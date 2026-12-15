@@ -262,19 +262,48 @@ export async function pickUp(key) {
   requireWriter();
   let mail = getMail(key);
   if (!mail) throw new Error('Email not found.');
-  let zip = {};
-  // Download the press kit, or try again if an earlier attempt only found links it couldn't fetch.
-  const retry = mail.downloadFolder && !mail.downloadedFiles.length && mail.manualLinks.length && !mail.movedTo;
-  if (!mail.downloadFolder || retry) {
-    const r = await markInterested(key);
-    zip = { savedZip: r.savedZip, savedZipError: r.savedZipError, skipped: r.skipped };
-  }
+  // Very long emails are only half-read by the scan: get the whole text first, so the AI sees all of it.
+  if (mail.partial && !mail.movedTo) mail = await fullBody(key);
   updateMail(key, { status: 'pickedUp' });
+  // Start writing straight away. The press kit (which can take a while) downloads at the same time.
   const art = startArticle(key);
-  // Tidy the real inbox, if you chose a folder for this account. BreezeMail keeps
-  // its own copy, so the article, email and press kit all still work afterwards.
-  const moved = await moveIfChosen(getMail(key));
-  return { mail: getMail(key), articleId: art, ...zip, ...moved };
+  const retry = mail.downloadFolder && !mail.downloadedFiles.length && mail.manualLinks.length && !mail.movedTo;
+  const needKit = !mail.downloadFolder || retry;
+  (async () => {
+    const done = { type: 'pickup-done', key, articleId: art };
+    if (needKit) {
+      try {
+        const r = await markInterested(key);
+        Object.assign(done, { files: r.downloadedFiles.length, manual: r.manualLinks.length, skipped: r.skipped, savedZipError: r.savedZipError });
+      } catch (e) {
+        done.error = `The draft is being written, but the press kit couldn't be downloaded: ${e.message}`;
+      }
+    }
+    // Tidy the real inbox, if you chose a folder for this account. BreezeMail keeps
+    // its own copy, so the article, email and press kit all still work afterwards.
+    Object.assign(done, await moveIfChosen(getMail(key)));
+    changed('mails');
+    bus.emit('event', done);
+  })();
+  return { mail: getMail(key), articleId: art, kitPending: needKit };
+}
+
+/** Reads the whole of an email the scan only partly read, and stores it. */
+async function fullBody(key) {
+  const mail = getMail(key);
+  const account = getAccount(mail.accountId);
+  try {
+    setBusy(key, 'Fetching full email…');
+    const { msg, parsed } = await fetchFull(inMailFolder(account, mail), passwordOf(account), mail);
+    const fresh = buildMail(account, mail.uidValidity, msg, parsed);
+    updateMail(key, {
+      preview: fresh.preview, body_text: fresh.body_text, body_html: fresh.body_html, attachment_names: fresh.attachment_names,
+      press_kit_links: fresh.press_kit_links, partial: 0, ...(mail.manualCategory ? {} : { category: fresh.category }),
+    });
+  } catch { /* write from what we have */ } finally {
+    setBusy(key, null);
+  }
+  return getMail(key);
 }
 
 // ---------- Mail view (webmail) ----------

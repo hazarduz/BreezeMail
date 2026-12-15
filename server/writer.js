@@ -100,10 +100,29 @@ const RETRY_MS = Number(process.env.BREEZEMAIL_RETRY_MS ?? 2500);
 const isRetryable = (e) => !!e?.retryable || e?.name === 'TypeError' || /terminated|ECONNRESET|socket hang up|fetch failed/i.test(e?.message || '');
 
 /** Writes with one provider, moving on to its other models when one is busy or out of free quota. */
+// A model on your own server reads the whole prompt slowly before writing a word, so give it less to read.
+const LOCAL_SAMPLES = 2;
+const LOCAL_SAMPLE_CHARS = 2500;
+function promptSettings(provider, settings) {
+  if (provider !== 'ollama' || !settings.styleSamples?.length) return settings;
+  const cut = (p) => (p.length > LOCAL_SAMPLE_CHARS ? `${p.slice(0, LOCAL_SAMPLE_CHARS)}…` : p);
+  return { ...settings, styleSamples: settings.styleSamples.slice(0, LOCAL_SAMPLES).map(cut) };
+}
+
 async function writeWith(provider, { key, settings, mail, onText, onNote }) {
-  const system = systemPrompt(settings);
+  const system = systemPrompt(promptSettings(provider, settings));
   const user = userPrompt(mail);
-  if (provider === 'anthropic') return { text: await writeWithClaude({ apiKey: key, settings, mail, onText }), model: MODEL };
+  if (provider === 'anthropic') {
+    try {
+      return { text: await writeWithClaude({ apiKey: key, settings, mail, onText, fast: settings.aiSpeed === 'fast' }), model: MODEL };
+    } catch (e) {
+      // Fast mode has its own, smaller rate limit: when it's used up, write at normal speed instead.
+      if (settings.aiSpeed !== 'fast' || !e.fastLimited) throw e;
+      onNote?.('Fast mode is busy, so Claude is writing this one at normal speed…');
+      onText?.('');
+      return { text: await writeWithClaude({ apiKey: key, settings, mail, onText, fast: false }), model: MODEL };
+    }
+  }
 
   const baseUrl = settings.aiBaseUrls?.[provider];
   const chosen = chosenModel(settings, provider);
@@ -175,7 +194,10 @@ export async function writeArticle({ settings, getSecret, mail, onText, onNote }
 }
 
 /** Claude, via the official Anthropic SDK with server-side refusal fallbacks enabled. */
-async function writeWithClaude({ apiKey, settings, mail, onText }) {
+// How long Claude thinks before writing. "quick" is plenty for a news post; "careful" thinks longer.
+const EFFORT = { quick: 'medium', fast: 'medium', careful: 'high' };
+
+async function writeWithClaude({ apiKey, settings, mail, onText, fast = false }) {
   const client = new Anthropic({ apiKey });
   let text = '';
   try {
@@ -183,7 +205,8 @@ async function writeWithClaude({ apiKey, settings, mail, onText }) {
       model: MODEL,
       max_tokens: 64000,
       thinking: { type: 'adaptive' },
-      output_config: { effort: 'high' },
+      output_config: { effort: EFFORT[settings.aiSpeed] || 'medium' },
+      ...(fast ? { speed: 'fast' } : {}),
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
       system: [{ type: 'text', text: systemPrompt(settings), cache_control: { type: 'ephemeral' } }],
@@ -204,7 +227,7 @@ async function writeWithClaude({ apiKey, settings, mail, onText }) {
   } catch (err) {
     const fail = (msg, retryable = false) => Object.assign(new Error(msg), { userFacing: true, retryable });
     if (err instanceof Anthropic.AuthenticationError) throw fail('Your Anthropic API key was rejected. Check it in Settings → AI writer.');
-    if (err instanceof Anthropic.RateLimitError) throw fail('Rate limited by the Claude API.', true);
+    if (err instanceof Anthropic.RateLimitError) throw Object.assign(fail('Rate limited by the Claude API.', true), { fastLimited: fast });
     if (err instanceof Anthropic.APIConnectionError) throw fail('Could not reach the Claude API.', true);
     if (err instanceof Anthropic.APIError) throw fail(`Claude API error ${err.status ?? ''}: ${err.message}`, (err.status ?? 0) >= 500);
     throw err;

@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.18.0] - 2026-12-15
+
+- Pick up starts the AI draft straight away: the press kit now downloads at the same time instead of first
+- Claude has a new Writing speed setting: Quick (now the default, faster than before), Careful, or Fast mode (up to 2.5× faster, at twice the price)
+- Drafts with Ollama start sooner, as BreezeMail sends it a shorter set of your posts to copy your style from
+
 ## [0.17.0] - 2026-12-15
 
 - Double-click an email in Mail to open it in its own large window, like a desktop mail app

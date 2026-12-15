@@ -95,6 +95,24 @@ const domainOf = (e) => (e || '').split('@')[1] || e || '';
 const isImage = (f) => /\.(png|jpe?g|gif|webp|bmp|tiff?)$/i.test(f);
 
 // "2 files over 10 MB were skipped: Trailer.mp4, B-roll.zip"
+// Pick up starts the draft at once; the press kit downloads alongside it and reports back here.
+const pickupWaiting = new Map(); // mail key → run after its kit is in (e.g. refresh a Mail folder)
+function pickupStarted(res, after) {
+  toast(`${providerName(S.state.settings.aiProvider)} is writing your draft${res.kitPending ? ', and the press kit is downloading alongside it' : ''}.`);
+  if (after) pickupWaiting.set(res.mail?.key, after);
+}
+function pickupDone(ev) {
+  if (ev.error) toast(ev.error, true);
+  if (ev.files) toast(`Press kit: ${ev.files} file${ev.files === 1 ? '' : 's'} downloaded.`);
+  if (ev.manual) toast(`${ev.manual} press kit link${ev.manual === 1 ? '' : 's'} couldn't be fully downloaded (too big, or e.g. a private Google Drive folder). ${ev.manual === 1 ? "It's" : "They're"} listed on the email to open in a browser.`, !ev.skipped?.length);
+  skippedToast(ev.skipped);
+  if (ev.savedZipError) toast(ev.savedZipError, true);
+  if (ev.moveError) toast(ev.moveError, true);
+  else if (ev.movedTo) toast(`Moved to ${ev.movedTo} in your mailbox.`);
+  pickupWaiting.get(ev.key)?.();
+  pickupWaiting.delete(ev.key);
+  if (ev.movedTo) safeRender();
+}
 function skippedToast(skipped) {
   if (!skipped?.length) return;
   const limit = Number(S.state.settings.maxDownloadMb) || 10;
@@ -178,6 +196,7 @@ function connectEvents() {
       safeRender();
       return;
     }
+    if (ev.type === 'pickup-done') { pickupDone(ev); return; }
     if (ev.type === 'article') {
       S.live[ev.id] = ev;
       const prose = document.querySelector(`[data-live-article="${ev.id}"]`);
@@ -768,6 +787,9 @@ function aiProviderCard(s, id, isOpen) {
       <p class="muted small" style="margin:0">${esc(p.about)}${p.keyUrl ? ` Get a key at <a href="${esc(p.keyUrl)}" target="_blank" rel="noopener">${esc(p.keyUrl.replace(/^https:\/\//, ''))}</a>.` : ''}</p>
       ${urlField}${keyForm}
       ${ready && id !== 'anthropic' ? modelPicker(s, id) : ''}
+      ${id === 'anthropic' ? `<label class="field">Writing speed<select class="input" data-ai-pick="aiSpeed">
+        ${[['quick', 'Quick (recommended)'], ['careful', 'Careful: thinks for longer before writing, slower'], ['fast', 'Fast mode: like Quick, but writes up to 2.5× faster at twice the price']].map(([v, l]) => `<option value="${v}" ${(s.aiSpeed || 'quick') === v ? 'selected' : ''}>${l}</option>`).join('')}
+      </select></label>` : ''}
       ${pull}
     </div></details>`;
 }
@@ -1473,13 +1495,8 @@ document.addEventListener('click', async (e) => {
             await api(`/api/mails/${enc(key)}/wordpress`, { method: 'POST', body: { content: part } });
             toast('Draft made on WordPress from this email.');
           } else if (act === 'pickup') {
-            toast('Picking up: marking as read and grabbing assets…');
             const res = await api(`/api/webmail/${enc(r.acct)}/pickup`, { method: 'POST', body: { folder: r.folder, uid: r.uid } });
-            const files = res.mail?.downloadedFiles?.length || 0;
-            if (files) toast(`Press kit: ${files} file${files === 1 ? '' : 's'} downloaded.`);
-            skippedToast(res.skipped);
-            if (res.moveError) toast(res.moveError, true); else if (res.movedTo) { toast(`Moved to ${res.movedTo} in your mailbox.`); wmDirty(r.acct, r.folder); }
-            toast(`${providerName(S.state.settings.aiProvider)} is writing your draft.`);
+            pickupStarted(res, () => wmDirty(r.acct, r.folder));
             S.articles = await api('/api/articles').catch(() => S.articles);
             go(`#/article/${enc(res.articleId)}`);
           } else {
@@ -2024,18 +2041,9 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'pickup': {
-      toast('Picking up: marking as read and grabbing assets…');
       try {
         const r = await api(`/api/mails/${enc(key)}/pickup`, { method: 'POST' });
-        const files = r.mail?.downloadedFiles?.length || 0;
-        const manual = r.mail?.manualLinks?.length || 0;
-        if (files) toast(`Press kit: ${files} file${files === 1 ? '' : 's'} downloaded.`);
-        if (manual) toast(`${manual} press kit link${manual === 1 ? '' : 's'} couldn't be fully downloaded (too big, or e.g. a private Google Drive folder). ${manual === 1 ? "It's" : "They're"} listed on the email to open in a browser.`, !r.skipped?.length);
-        skippedToast(r.skipped);
-        if (r.savedZipError) toast(r.savedZipError, true);
-        if (r.moveError) toast(r.moveError, true);
-        else if (r.movedTo) toast(`Moved to ${r.movedTo} in your mailbox.`);
-        toast(`${providerName(S.state.settings.aiProvider)} is writing your draft.`);
+        pickupStarted(r);
         // Load the new article before opening its page, so the page never opens empty.
         S.articles = await api('/api/articles').catch(() => S.articles);
         go(`#/article/${enc(r.articleId)}`);

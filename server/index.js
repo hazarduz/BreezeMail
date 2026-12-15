@@ -397,13 +397,14 @@ app.post('/api/articles/:id/regenerate', wrap(async (req, res) => {
 
 // ---------- settings ----------
 const EDITABLE = ['themeMode', 'maxDownloadMb', 'daysToScan', 'unreadOnly', 'maxPerAccount', 'scanIntervalMinutes', 'authorName', 'siteName',
-  'styleFeedUrl', 'styleNotes', 'updateRepo', 'autoCheckUpdates', 'autoZipToDevice', 'styleSamples', 'aiProvider', 'aiBackup', 'aiModels', 'aiBaseUrls', 'geminiModel', 'serverZipFolder', 'wpStatus', 'wpCategory', 'wpFeaturedImage'];
+  'styleFeedUrl', 'styleNotes', 'updateRepo', 'autoCheckUpdates', 'autoZipToDevice', 'styleSamples', 'aiProvider', 'aiBackup', 'aiSpeed', 'aiModels', 'aiBaseUrls', 'geminiModel', 'serverZipFolder', 'wpStatus', 'wpCategory', 'wpFeaturedImage'];
 app.put('/api/settings', wrap(async (req, res) => {
   const patch = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => EDITABLE.includes(k)));
   if (patch.serverZipFolder) patch.serverZipFolder = checkWritableFolder(patch.serverZipFolder);
   for (const k of ['aiProvider', 'aiBackup']) {
     if (k in patch && !(patch[k] === '' && k === 'aiBackup') && !PROVIDERS[patch[k]]) throw new Error('Unknown AI writer.');
   }
+  if ('aiSpeed' in patch && !['quick', 'careful', 'fast'].includes(patch.aiSpeed)) throw new Error('Unknown writing speed.');
   // Maps are merged, so the page can change one provider's model or URL at a time.
   for (const k of ['aiModels', 'aiBaseUrls']) {
     if (!(k in patch)) continue;

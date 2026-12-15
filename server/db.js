@@ -78,6 +78,7 @@ export const DEFAULT_SETTINGS = {
   wpStatus: 'draft', // what "Send to WordPress" creates: draft, pending (review) or publish
   wpCategory: 0, // default category id (0 = WordPress's default)
   wpFeaturedImage: true, // upload a press kit image as the featured image
+  aiSpeed: 'quick', // Claude: quick (medium effort), careful (high effort), fast (fast mode, costs more)
   maxDownloadMb: 10, // skip press kit files and attachments bigger than this (0 = no limit)
   serverZipFolder: '', // '' = off; otherwise a folder on the server to save press kit zips into
 };
