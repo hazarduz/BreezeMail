@@ -72,7 +72,8 @@ export function embargoNotice(subject = '', text = '') {
     const start = Math.max(0, ...stops.map((p) => { const i = all.lastIndexOf(p, m.index); return i < 0 ? 0 : i + p.length; }));
     const ends = stops.map((p) => all.indexOf(p, m.index)).filter((i) => i >= 0);
     const end = ends.length ? Math.min(...ends) + 1 : all.length;
-    let snippet = all.slice(start, end).replace(/\s+/g, ' ').trim();
+    // Without the bullet or quote marks it started with (e.g. "* EMBARGO: …").
+    let snippet = all.slice(start, end).replace(/\s+/g, ' ').trim().replace(/^(?:[*•·>"“”'‘’-]+\s*)+/, '');
     if (snippet.length > 220) snippet = `${snippet.slice(0, 217).trim()}…`;
     found.push(snippet);
   }

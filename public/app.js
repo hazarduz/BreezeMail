@@ -424,7 +424,6 @@ function mailDetail(key, standalone) {
 
   return `<div class="detail">
     ${standalone ? `<button class="btn btn-text" data-go="#/inbox" style="margin-left:-10px">${icon('back', 18)} Inbox</button>` : ''}
-    ${embargoBanner(m.subject, m.bodyText)}
     <div class="row">
       <select class="cat cat-select" title="Change topic" style="color:${(CAT_STYLE[listItem.category] || CAT_STYLE.other)[0]};background-color:${(CAT_STYLE[listItem.category] || CAT_STYLE.other)[0]}22" data-change="category" data-key="${esc(key)}">
           ${S.state.categories.map((c) => `<option value="${c.id}" ${c.id === listItem.category ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
@@ -472,6 +471,7 @@ function mailDetail(key, standalone) {
       ${m.pressKitLinks.map((l) => `<div class="file-row">${icon('link', 18)}<a class="grow ellipsis small" href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(l)}</a></div>`).join('')}
     </div>` : ''}
 
+    ${embargoBanner(m.subject, m.bodyText)}
     ${emailBody(m)}
   </div>`;
 }
@@ -1222,7 +1222,6 @@ function wmReader(r) {
   const others = (list) => (list || []).map(addrText).join(', ');
   return `<div class="detail wm-reader">
     ${back}
-    ${embargoBanner(m.subject, m.text)}
     <div class="row wrap wm-actions">
       <button class="btn btn-tonal" data-wm="reply">${icon('reply', 18)} Reply</button>
       ${(m.to?.length || 0) + (m.cc?.length || 0) > 1 ? `<button class="btn btn-ghost" data-wm="reply-all">${icon('replyAll', 18)} Reply all</button>` : ''}
@@ -1248,6 +1247,7 @@ function wmReader(r) {
       <div class="small" style="text-align:right;flex:none">${longDate(m.date)}</div>
     </div>
     ${att ? `<div class="wm-attachments">${att}</div>` : ''}
+    ${embargoBanner(m.subject, m.text)}
     ${wmBody(r, m)}
   </div>`;
 }

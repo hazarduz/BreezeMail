@@ -3,6 +3,11 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.20.1] - 2026-12-15
+
+- The embargo banner now sits just above the email, under any press kit links
+- The quoted line no longer starts with a stray bullet or quote mark
+
 ## [0.20.0] - 2026-12-15
 
 - Embargo warning: a soft red banner at the top of any email that mentions an embargo, quoting the line that says when it lifts
