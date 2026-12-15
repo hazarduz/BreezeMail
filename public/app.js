@@ -1,4 +1,4 @@
-import { renderMarkdown, markdownToPlain, markdownToPostHtml } from './markdown.js';
+import { renderMarkdown, markdownToPlain, markdownToPostHtml, embargoNotice } from './markdown.js';
 
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -402,6 +402,15 @@ function ensureMail(key) {
   return null;
 }
 
+// A soft red warning when an email says it's under embargo (but not for "No embargo").
+function embargoBanner(subject, text, where = 'email') {
+  const e = embargoNotice(subject, text);
+  if (!e) return '';
+  return `<div class="embargo-banner" role="alert">${icon('lock', 20)}<div><b>${where === 'article' ? 'The email this is from is under embargo' : 'Under embargo'}</b>
+    <span>Check when it lifts before you publish anything.</span>
+    <q>${esc(e.snippet)}</q></div></div>`;
+}
+
 function mailDetail(key, standalone) {
   const m = ensureMail(key);
   if (!m) return '<div class="detail"><div class="progress"><div></div></div></div>';
@@ -415,6 +424,7 @@ function mailDetail(key, standalone) {
 
   return `<div class="detail">
     ${standalone ? `<button class="btn btn-text" data-go="#/inbox" style="margin-left:-10px">${icon('back', 18)} Inbox</button>` : ''}
+    ${embargoBanner(m.subject, m.bodyText)}
     <div class="row">
       <select class="cat cat-select" title="Change topic" style="color:${(CAT_STYLE[listItem.category] || CAT_STYLE.other)[0]};background-color:${(CAT_STYLE[listItem.category] || CAT_STYLE.other)[0]}22" data-change="category" data-key="${esc(key)}">
           ${S.state.categories.map((c) => `<option value="${c.id}" ${c.id === listItem.category ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
@@ -586,6 +596,11 @@ function articlePage(id) {
     return `<div class="page">${emptyState('spark', 'Article not found', 'It may have been deleted.')}</div>`;
   }
   articleReloads.delete(id);
+  const src = S.mailCache[a.mail_key];
+  if (src === undefined) {
+    S.mailCache[a.mail_key] = null;
+    api(`/api/mails/${enc(a.mail_key)}`).then((m) => { S.mailCache[a.mail_key] = m; safeRender(); }).catch(() => {});
+  }
   const live = S.live[a.id];
   const title = live?.title || a.title;
   const body = live?.body ?? a.body;
@@ -605,6 +620,7 @@ function articlePage(id) {
     </div>
     ${a.wp_id ? `<div class="card pad row wrap wp-sent" style="margin-bottom:16px">${icon('done', 18)}<span class="grow small">Sent to WordPress as <b>${esc({ draft: 'a draft', pending: 'pending review', publish: 'a published post', future: 'a scheduled post', private: 'a private post' }[a.wp_status] || a.wp_status || 'a draft')}</b>${a.wp_sent_at ? ` · ${esc(new Date(a.wp_sent_at).toLocaleString())}` : ''}</span>
       <a class="btn btn-tonal" href="${esc(a.wp_edit_link)}" target="_blank" rel="noopener">${icon('edit', 18)} Edit in WordPress</a>${a.wp_status === 'publish' && a.wp_link ? `<a class="btn btn-ghost" href="${esc(a.wp_link)}" target="_blank" rel="noopener">${icon('open', 18)} View</a>` : ''}</div>` : ''}
+    ${src ? embargoBanner(src.subject, src.bodyText, 'article') : ''}
     ${writing ? `<div class="progress" style="margin-bottom:10px"><div></div></div><div class="small muted ${S.notes[a.id] ? '' : 'hidden'}" data-live-note="${esc(a.id)}" style="margin-bottom:14px">${esc(S.notes[a.id] || '')}</div>` : ''}
     ${a.state === 'failed' ? `<div class="card pad" style="border-color:var(--danger);margin-bottom:16px"><div class="row"><span class="grow" style="color:var(--danger)">${esc(a.error || 'Something went wrong')}</span><button class="btn btn-tonal" data-action="regen" data-id="${esc(a.id)}">Retry</button></div></div>` : ''}
     ${S.ui.editing ? `<form class="stack" data-form="article" data-id="${esc(a.id)}">
@@ -1206,6 +1222,7 @@ function wmReader(r) {
   const others = (list) => (list || []).map(addrText).join(', ');
   return `<div class="detail wm-reader">
     ${back}
+    ${embargoBanner(m.subject, m.text)}
     <div class="row wrap wm-actions">
       <button class="btn btn-tonal" data-wm="reply">${icon('reply', 18)} Reply</button>
       ${(m.to?.length || 0) + (m.cc?.length || 0) > 1 ? `<button class="btn btn-ghost" data-wm="reply-all">${icon('replyAll', 18)} Reply all</button>` : ''}

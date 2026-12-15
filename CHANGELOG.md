@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.20.0] - 2026-12-15
+
+- Embargo warning: a soft red banner at the top of any email that mentions an embargo, quoting the line that says when it lifts
+- No banner when the email says there isn't one ("No embargo", "There is no embargo", "Embargo: none" and so on)
+- Articles written from an embargoed email show the same warning
+
 ## [0.19.0] - 2026-12-15
 
 - Removed the 20-word sentence limit: the AI writer goes back to mixing short punchy sentences with longer ones, in the rhythm of your own posts

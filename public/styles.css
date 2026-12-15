@@ -369,3 +369,10 @@ label.folder-row { cursor: pointer; }
 .wm-window-body .detail { max-width: none; }
 @media (max-width: 760px) { .wm-window-backdrop { padding: 0; } .wm-window { border-radius: 0; border: 0; } }
 @media (prefers-reduced-motion: reduce) { .wm-window-backdrop.enter, .wm-window-backdrop.enter .wm-window { animation: none; } }
+
+/* Embargo warning on an email (and on articles written from one) */
+.embargo-banner { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; margin: 4px 0 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, #e5484d 40%, var(--border)); background: color-mix(in srgb, #e5484d 10%, var(--surface)); color: var(--text); }
+.embargo-banner > svg { flex: none; margin-top: 1px; color: #e5484d; }
+.embargo-banner b { display: block; color: color-mix(in srgb, #e5484d 80%, var(--text)); }
+.embargo-banner span { font-size: 14px; }
+.embargo-banner q { display: block; margin-top: 6px; font-size: 13px; color: var(--muted); font-style: italic; overflow-wrap: anywhere; }
