@@ -3,6 +3,11 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.17.0] - 2026-12-15
+
+- Double-click an email in Mail to open it in its own large window, like a desktop mail app
+- Reply, forward, star, pin, move, delete and Pick up all work from that window; close it with the X, Escape or a click outside it
+
 ## [0.16.2] - 2026-12-10
 
 - Shift-click emails in Mail to select a whole run of them at once; Ctrl-click (Cmd on a Mac) adds one more

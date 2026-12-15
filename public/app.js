@@ -15,6 +15,8 @@ const ICONS = {
   starOutline: 'M22 9.2l-7.2-.6L12 2 9.2 8.6 2 9.2l5.5 4.7L5.8 21 12 17.3l6.2 3.7-1.6-7.1zM12 15.4l-3.8 2.3 1-4.3-3.3-2.9 4.4-.4L12 6.1l1.7 4 4.4.4-3.3 2.9 1 4.3z',
   pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
   pinOutline: 'M14 4v5c0 1.12.37 2.16 1 3H9c.65-.86 1-1.9 1-3V4h4m3-2H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3V4h1c.55 0 1-.45 1-1s-.45-1-1-1z',
+  close: 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
+  dock: 'M22 3.41 16.71 8.7 20 12h-8V4l3.29 3.29L20.59 2 22 3.41zM3.41 22l5.29-5.29L12 20v-8H4l3.29 3.29L2 20.59 3.41 22z',
   chevD: 'M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z',
   chevL: 'M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z',
   chevR: 'M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z',
@@ -1156,8 +1158,23 @@ function wmPage() {
     ${rows ? `<div class="wm-rows">${rows}</div>` : list.loading ? '<div class="progress" style="margin:16px"><div></div></div>' : list.error ? '' : emptyState('inbox', S.wm.q ? 'No matches' : 'Nothing here', S.wm.q ? 'Try different words.' : S.wm.starred ? 'No starred emails in this folder.' : S.wm.unread ? 'No unread emails in this folder.' : 'This folder is empty.')}
   </div>`;
 
-  const reader = r.uid ? wmReader(r) : emptyState('mail', 'Pick an email', 'Select an email to read it.');
-  return `<div class="wm ${r.uid ? 'has-msg' : ''}">${folderPane}<div class="split wm-split" style="--list-w:${listWidth()}px">${listPane}<div class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the email list (double-click to reset)" tabindex="0" data-splitter></div><div class="detail-pane" data-scroll="wmr">${reader}</div></div></div>`;
+  // A double-clicked email opens in its own window over everything; the reading pane waits behind it.
+  const popped = S.wm.popout && r.uid && S.wm.popout === `${r.acct}\u0000${r.folder}\u0000${r.uid}`;
+  if (S.wm.popout && !popped) S.wm.popout = null;
+  const reader = popped ? emptyState('open', 'Open in its own window', 'Close the window to read it here again.')
+    : r.uid ? wmReader(r) : emptyState('mail', 'Pick an email', 'Select an email to read it.');
+  const m = popped ? S.wm.msgs[msgKeyOf(r.acct, r.folder, r.uid)] : null;
+  const win = popped ? `<div class="wm-window-backdrop ${S.wm.popAnim ? 'enter' : ''}" data-wm="popout-close" data-backdrop-wm>
+    <section class="wm-window" role="dialog" aria-modal="true" aria-label="${esc(m?.subject || 'Email')}">
+      <header class="wm-window-bar">
+        <span class="wm-window-title ellipsis">${esc(m?.subject || 'Loading…')}</span>
+        <button class="icon-btn" data-wm="popout-dock" title="Back to the reading pane">${icon('dock', 18)}</button>
+        <button class="icon-btn wm-window-close" data-wm="popout-close" title="Close (Esc)">${icon('close', 20)}</button>
+      </header>
+      <div class="wm-window-body" data-scroll="wmp">${wmReader(r)}</div>
+    </section></div>` : '';
+  S.wm.popAnim = false;
+  return `${win}<div class="wm ${r.uid ? 'has-msg' : ''}">${folderPane}<div class="split wm-split" style="--list-w:${listWidth()}px">${listPane}<div class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the email list (double-click to reset)" tabindex="0" data-splitter></div><div class="detail-pane" data-scroll="wmr">${reader}</div></div></div>`;
 }
 
 const addrText = (a) => (a ? (a.name ? `${a.name} <${a.address}>` : a.address) : '');
@@ -1269,6 +1286,7 @@ function wmMoveModal(acct, folder, uids) {
 
 // After a delete or move: drop the emails from the list, and open the next one if one was open.
 function wmRemoved(r, uids) {
+  S.wm.popout = null;
   const k = listKeyOf(r);
   const l = S.wm.lists[k];
   let next = null;
@@ -1321,6 +1339,14 @@ document.addEventListener('click', async (e) => {
         // Shift-click selects everything from the last email you ticked; Ctrl/Cmd-click ticks one more.
         if (e.shiftKey || e.ctrlKey || e.metaKey) { wmSelect(r, uid, e.shiftKey ? 'range' : 'toggle', true); render(); break; }
         go(wmHash(r.acct, r.folder, uid));
+        break;
+      }
+      case 'popout-close':
+      case 'popout-dock': {
+        // A click inside the window only closes it from the ✕ / dock buttons, not from the backdrop handler.
+        if (t.matches('[data-backdrop-wm]') && e.target !== t) break;
+        S.wm.popout = null;
+        render();
         break;
       }
       case 'check': {
@@ -1818,6 +1844,18 @@ document.addEventListener('dblclick', (e) => {
   const bar = e.target.closest?.('[data-splitter]');
   if (bar) setListWidth(bar.parentElement, LIST_W_DEFAULT);
 });
+// Double-click an email to open it in its own big window, like a desktop mail app.
+document.addEventListener('dblclick', (e) => {
+  const row = e.target.closest?.('.wm-row');
+  if (!row || e.target.closest('.wm-check,.wm-star') || e.shiftKey || e.ctrlKey || e.metaKey) return;
+  const r = wmRoute();
+  if (!r) return;
+  const uid = Number(row.dataset.uid);
+  getSelection()?.removeAllRanges();
+  S.wm.popout = `${r.acct}\u0000${r.folder}\u0000${uid}`;
+  S.wm.popAnim = true;
+  if (r.uid === uid) render(); else go(wmHash(r.acct, r.folder, uid));
+});
 // Shift-clicking rows shouldn't highlight their text.
 document.addEventListener('mousedown', (e) => {
   if (e.shiftKey && e.target.closest?.('.wm-row')) e.preventDefault();
@@ -1826,6 +1864,7 @@ document.addEventListener('mousedown', (e) => {
 document.addEventListener('keydown', (e) => {
   if (route().name !== 'webmail' || $('.modal-backdrop, .modal')) return;
   if (e.target.closest?.('input:not([type=checkbox]), textarea, select, [contenteditable]')) return;
+  if (e.key === 'Escape' && S.wm.popout) { S.wm.popout = null; render(); return; }
   if (e.key === 'Escape' && S.wm.checked.size) { S.wm.checked.clear(); render(); }
   if (e.key === 'Delete' && S.wm.checked.size) { e.preventDefault(); $('.wm-toolbar [data-wm="delete"]')?.click(); }
 });
