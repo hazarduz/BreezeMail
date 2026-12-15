@@ -556,10 +556,18 @@ function watchFrames() {
 document.addEventListener('load', (e) => { if (e.target.classList?.contains('email-frame')) { e.target._fit = null; fitFrame(e.target); } }, true);
 
 // ---------- articles
+// Opens the connected WordPress site's admin on its list of draft posts.
+function wpDraftsButton() {
+  const { wpUrl, wpMode } = S.state.settings;
+  if (!wpUrl || !wpMode) return '';
+  const site = wpUrl.replace(/\/+$/, '');
+  return `<a class="btn btn-ghost" href="${esc(site)}/wp-admin/edit.php?post_status=draft&amp;post_type=post" target="_blank" rel="noopener" title="Open the draft posts on ${esc(site.replace(/^https?:\/\//, ''))}">${icon('open', 18)} WordPress drafts</a>`;
+}
+
 function articlesPage() {
   const list = S.articles;
   return `<div class="page" data-scroll="articles"><div class="page-inner">
-    <div class="page-title">Articles</div>
+    <div class="row wrap articles-head"><div class="page-title grow">Articles</div>${wpDraftsButton()}</div>
     ${!list.length ? emptyState('spark', 'No articles yet', 'Open an email and tap "Pick up & write". BreezeMail marks it read and the AI drafts a post in your voice.')
       : `<div class="stack">${list.map((a) => {
         const live = S.live[a.id];

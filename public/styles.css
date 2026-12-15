@@ -64,6 +64,8 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; }
 .page { flex: 1; overflow-y: auto; padding: 22px clamp(14px, 3vw, 32px) 40px; }
 .page-inner { max-width: 880px; margin: 0 auto; }
 .page-title { font-size: 26px; font-weight: 800; margin-bottom: 18px; }
+.articles-head { margin-bottom: 18px; gap: 12px; }
+.articles-head .page-title { margin-bottom: 0; }
 .brand-title { font-size: 30px; font-weight: 850; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; letter-spacing: -0.04em; }
 
 /* ---------- inbox split ---------- */

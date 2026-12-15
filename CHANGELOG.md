@@ -3,6 +3,10 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.21.0] - 2026-12-15
+
+- New WordPress drafts button on the Articles page opens your site's draft posts in WordPress admin
+
 ## [0.20.1] - 2026-12-15
 
 - The embargo banner now sits just above the email, under any press kit links
