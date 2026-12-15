@@ -1,6 +1,4 @@
-import { renderMarkdown, markdownToPlain, markdownToPostHtml, longSentences } from './markdown.js';
-
-const SENTENCE_LIMIT = 20; // readability checkers (e.g. Yoast) flag longer sentences
+import { renderMarkdown, markdownToPlain, markdownToPostHtml } from './markdown.js';
 
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -94,7 +92,6 @@ const sender = (m) => m.fromName || m.fromEmail || 'Unknown';
 const domainOf = (e) => (e || '').split('@')[1] || e || '';
 const isImage = (f) => /\.(png|jpe?g|gif|webp|bmp|tiff?)$/i.test(f);
 
-// "2 files over 10 MB were skipped: Trailer.mp4, B-roll.zip"
 // Pick up starts the draft at once; the press kit downloads alongside it and reports back here.
 const pickupWaiting = new Map(); // mail key → run after its kit is in (e.g. refresh a Mail folder)
 function pickupStarted(res, after) {
@@ -113,6 +110,7 @@ function pickupDone(ev) {
   pickupWaiting.delete(ev.key);
   if (ev.movedTo) safeRender();
 }
+// "2 files over 10 MB were skipped: Trailer.mp4, B-roll.zip"
 function skippedToast(skipped) {
   if (!skipped?.length) return;
   const limit = Number(S.state.settings.maxDownloadMb) || 10;
@@ -575,12 +573,6 @@ function pressKitButtons(a) {
     ${S.state.settings.serverZipFolder ? `<button class="icon-btn" title="Save the press kit .zip to ${esc(S.state.settings.serverZipFolder)}" data-action="save-zip" data-key="${esc(a.mail_key)}">${icon('folder')}</button>` : ''}`;
 }
 
-// Points out sentences over the limit, so they're easy to split before publishing.
-function readabilityNote(body) {
-  const long = longSentences(body, SENTENCE_LIMIT);
-  if (!long.length) return '';
-  return `<div class="readability-note small">${icon('edit', 16)}<span><b>${long.length} sentence${long.length === 1 ? ' is' : 's are'} over ${SENTENCE_LIMIT} words</b> <span class="muted">(highlighted below). Splitting ${long.length === 1 ? 'it' : 'them'} reads better and keeps readability checkers happy. Use Edit, or Regenerate.</span></span></div>`;
-}
 const articleReloads = new Set();
 function articlePage(id) {
   const a = S.articles.find((x) => x.id === id);
@@ -622,7 +614,7 @@ function articlePage(id) {
       </form>`
       : `<h1 class="article-head" data-live-title="${esc(a.id)}">${esc(title)}</h1>
          <div class="small" style="color:var(--brand);font-weight:700;margin:10px 0 22px">${S.state.settings.authorName ? `By ${esc(S.state.settings.authorName)} · draft` : 'Draft'}</div>
-         ${!writing && body ? readabilityNote(body) : ''}<div class="prose" data-live-article="${esc(a.id)}">${renderMarkdown(body || (writing ? '_Thinking about the angle…_' : ''), { flagLongOver: writing ? 0 : SENTENCE_LIMIT })}</div>`}
+         <div class="prose" data-live-article="${esc(a.id)}">${renderMarkdown(body || (writing ? '_Thinking about the angle…_' : ''))}</div>`}
   </div></div>`;
 }
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { classify } from '../server/classifier.js';
 import { pickPressKitLinks, directUrl, extractLinks, sanitizeName } from '../server/links.js';
 import { parseVersion, cmpVersion } from '../server/updater.js';
-import { splitTitle, systemPrompt } from '../server/writer.js';
+import { splitTitle, systemPrompt, userPrompt } from '../server/writer.js';
 import { renderMarkdown } from '../public/markdown.js';
 
 const cat = (subject, body, from = 'pr@studio.com') => classify({ subject, body, from }).category;
@@ -85,4 +85,12 @@ test('the writer prompt still reads well before a name and site are entered', ()
   assert.match(p, /ghost-writing for a games writer, who writes for their website/);
   assert.match(p, /\[Author: add your first impressions here\]/);
   assert.doesNotMatch(p, /undefined/);
+});
+
+test('the writer has no fixed sentence-length limit: it mixes short and long sentences', () => {
+  const p = systemPrompt({ authorName: 'Alex Smith', siteName: 'Site', styleNotes: '', styleSamples: ['A sample post.'] });
+  assert.match(p, /Mix short punchy sentences with longer ones/);
+  assert.match(p, /Match their voice, rhythm, structure/);
+  assert.doesNotMatch(p, /\d+ words or fewer|word sentence limit/);
+  assert.doesNotMatch(userPrompt({ category: 'press', fromName: 'PR', fromEmail: 'pr@x', subject: 'S', date: 'D', bodyText: 'Hi' }), /sentence/);
 });

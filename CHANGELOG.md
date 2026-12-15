@@ -3,6 +3,11 @@
 Each version's section becomes its GitHub Release notes. When you press "Update Now",
 BreezeMail shows every section between the version you're running and the latest.
 
+## [0.19.0] - 2026-12-15
+
+- Removed the 20-word sentence limit: the AI writer goes back to mixing short punchy sentences with longer ones, in the rhythm of your own posts
+- Articles no longer highlight long sentences or show the sentence-length note
+
 ## [0.18.0] - 2026-12-15
 
 - Pick up starts the AI draft straight away: the press kit now downloads at the same time instead of first
